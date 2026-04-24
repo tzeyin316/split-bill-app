@@ -6,7 +6,7 @@ import 'package:http/http.dart' as http;
 import '../models/expense.dart';
 
 class NanonetsService {
-  static const String _apiKey = '1045b6ea-04e5-44ac-8fae-2b876cdd4a09';
+  static const String _apiKey = 'e992c74d-e69c-4391-a153-2baa4b7dd23c';
   static const String _url =
       'https://extraction-api.nanonets.com/api/v1/extract/sync';
 
