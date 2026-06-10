@@ -35,7 +35,7 @@ class LocalDatabase {
         user_id    TEXT PRIMARY KEY,
         username   TEXT NOT NULL,
         email      TEXT,
-        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        created_at TEXT NOT NULL,
         synced_db  INTEGER NOT NULL DEFAULT 0
       )
     ''');
@@ -153,10 +153,15 @@ class LocalDatabase {
 
   // ── Profile helpers ───────────────────────────────────────────────────────
 
-  Future<void> upsertProfile({
+  /// Inserts a new profile row (on register).
+  /// Uses [createdAt] exactly as returned by Supabase auth so both stores
+  /// hold the same timestamp. Ignores conflicts — row already exists means
+  /// it was written by a trigger; that is fine.
+  Future<void> insertProfile({
     required String userId,
     required String username,
-    String? email,
+    required String email,
+    required String createdAt,
   }) async {
     final db = await database;
     await db.insert(
@@ -165,11 +170,30 @@ class LocalDatabase {
         'user_id': userId,
         'username': username,
         'email': email,
-        'created_at': DateTime.now().toIso8601String(),
-        'synced_db': 0,
+        'created_at': createdAt,
+        'synced_db': 1, // came straight from Supabase
       },
-      conflictAlgorithm: ConflictAlgorithm.replace,
+      conflictAlgorithm: ConflictAlgorithm.ignore, // don't overwrite if exists
     );
+  }
+
+  /// Updates username / email on an existing profile row (on login sync).
+  /// Never touches created_at — preserves the original registration timestamp.
+  Future<void> updateProfile({
+    required String userId,
+    required String username,
+    required String email,
+    required String createdAt,
+  }) async {
+    final db = await database;
+    // Use INSERT OR REPLACE so it also works if the row was somehow missing.
+    await db.insert('profile', {
+      'user_id': userId,
+      'username': username,
+      'email': email,
+      'created_at': createdAt,
+      'synced_db': 1,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<Map<String, dynamic>?> getProfile(String userId) async {

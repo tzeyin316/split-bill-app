@@ -27,6 +27,7 @@ class AuthController {
     required String password,
   }) async {
     try {
+      // 1. Create auth user — passing metadata to be read by the database trigger
       final response = await _client.auth.signUp(
         email: email.trim(),
         password: password,
@@ -40,19 +41,16 @@ class AuthController {
         );
       }
 
-      // Upsert profile row in Supabase (trigger may handle this, but we
-      // do it explicitly to stay in sync).
-      await _upsertSupabaseProfile(
-        userId: user.id,
-        username: name.trim(),
-        email: email.trim(),
-      );
+      final createdAt = (user.createdAt.isNotEmpty)
+          ? user.createdAt
+          : DateTime.now().toUtc().toIso8601String();
 
-      // Mirror to local SQLite.
-      await LocalDatabase.instance.upsertProfile(
+      // 2. Mirror the exact same row into local SQLite database
+      await LocalDatabase.instance.insertProfile(
         userId: user.id,
         username: name.trim(),
         email: email.trim(),
+        createdAt: createdAt,
       );
 
       await SessionManager.instance.touch();
@@ -60,7 +58,8 @@ class AuthController {
     } on AuthException catch (e) {
       return AuthResult.fail(_friendlyAuthError(e.message));
     } catch (e) {
-      return AuthResult.fail('Unexpected error. Please try again.');
+      // Expose the raw error string to prevent silent failures
+      return AuthResult.fail('Registration sync error: ${e.toString()}');
     }
   }
 
@@ -71,6 +70,7 @@ class AuthController {
     required String password,
   }) async {
     try {
+      // 1. Authenticate.
       final response = await _client.auth.signInWithPassword(
         email: email.trim(),
         password: password,
@@ -81,15 +81,15 @@ class AuthController {
         return const AuthResult.fail('Login failed. Please try again.');
       }
 
-      // Refresh local SQLite profile from Supabase.
-      await _syncProfileLocally(user);
+      // 2. Fetch the existing profile row from Supabase.
+      await _syncProfileOnLogin(user);
 
       await SessionManager.instance.touch();
       return const AuthResult.ok();
     } on AuthException catch (e) {
       return AuthResult.fail(_friendlyAuthError(e.message));
-    } catch (e) {
-      return AuthResult.fail('Unexpected error. Please try again.');
+    } catch (_) {
+      return const AuthResult.fail('Something went wrong. Please try again.');
     }
   }
 
@@ -100,67 +100,91 @@ class AuthController {
     await SessionManager.instance.clear();
   }
 
-  // ── Helpers ───────────────────────────────────────────────────────────────
+  // ── Profile sync on login ─────────────────────────────────────────────────
 
-  Future<void> _upsertSupabaseProfile({
-    required String userId,
-    required String username,
-    required String email,
-  }) async {
-    try {
-      await _client.from('profile').upsert({
-        'user_id': userId,
-        'username': username,
-        'email': email,
-      });
-    } catch (_) {
-      // Non-fatal; the DB trigger may have already inserted the row.
-    }
-  }
-
-  Future<void> _syncProfileLocally(User user) async {
-    // Try fetching from Supabase first; fall back gracefully.
+  /// Reads the profile row from Supabase public.profile and writes it to
+  /// local SQLite, preserving the original created_at from the database.
+  Future<void> _syncProfileOnLogin(User user) async {
     try {
       final row = await _client
           .from('profile')
-          .select()
+          .select('user_id, username, email, created_at')
           .eq('user_id', user.id)
-          .maybeSingle();
+          .single(); // throws if row missing
 
-      if (row != null) {
-        await LocalDatabase.instance.upsertProfile(
-          userId: user.id,
-          username: row['username'] as String? ?? '',
-          email: row['email'] as String?,
-        );
-        return;
-      }
-    } catch (_) {}
+      final username = (row['username'] as String?) ?? '';
+      final email = (row['email'] as String?) ?? user.email ?? '';
+      final createdAt =
+          (row['created_at'] as String?) ??
+          DateTime.now().toUtc().toIso8601String();
 
-    // Fallback: write minimal data from auth metadata.
-    final meta = user.userMetadata;
-    await LocalDatabase.instance.upsertProfile(
-      userId: user.id,
-      username: (meta?['username'] as String?) ?? user.email ?? 'User',
-      email: user.email,
-    );
+      // Write to local SQLite — preserves the original created_at.
+      await LocalDatabase.instance.updateProfile(
+        userId: user.id,
+        username: username,
+        email: email,
+        createdAt: createdAt,
+      );
+    } catch (_) {
+      // Profile row missing (e.g. created before this schema) — write a
+      // best-effort row so the app doesn't break locally.
+      final meta = user.userMetadata;
+      final username = (meta?['username'] as String?) ?? user.email ?? 'User';
+      final createdAt = user.createdAt.isNotEmpty
+          ? user.createdAt
+          : DateTime.now().toUtc().toIso8601String();
+
+      // Also push to Supabase so the gap is filled.
+      try {
+        await _client.from('profile').upsert({
+          'user_id': user.id,
+          'username': username,
+          'email': user.email ?? '',
+          'created_at': createdAt,
+        });
+      } catch (_) {}
+
+      await LocalDatabase.instance.updateProfile(
+        userId: user.id,
+        username: username,
+        email: user.email ?? '',
+        createdAt: createdAt,
+      );
+    }
   }
+
+  // ── User-friendly error messages ──────────────────────────────────────────
 
   String _friendlyAuthError(String raw) {
     final lower = raw.toLowerCase();
-    if (lower.contains('invalid login')) {
+    if (lower.contains('invalid login credentials') ||
+        lower.contains('invalid login')) {
       return 'Incorrect email or password.';
     }
     if (lower.contains('email already registered') ||
-        lower.contains('already been registered')) {
+        lower.contains('already been registered') ||
+        lower.contains('user already registered')) {
       return 'This email is already registered. Try logging in instead.';
     }
-    if (lower.contains('password')) {
+    if (lower.contains('password should be at least') ||
+        lower.contains('weak password')) {
       return 'Password must be at least 6 characters.';
     }
-    if (lower.contains('rate limit')) {
+    if (lower.contains('rate limit') || lower.contains('too many requests')) {
       return 'Too many attempts. Please wait a moment and try again.';
     }
-    return raw;
+    if (lower.contains('network') ||
+        lower.contains('socket') ||
+        lower.contains('host lookup') ||
+        lower.contains('connection')) {
+      return 'No internet connection. Please check your network.';
+    }
+    if (lower.contains('email not confirmed')) {
+      return 'Please confirm your email address before logging in.';
+    }
+    if (lower.contains('invalid email')) {
+      return 'Please enter a valid email address.';
+    }
+    return 'Something went wrong. Please try again.';
   }
 }

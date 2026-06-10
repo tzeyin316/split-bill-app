@@ -176,11 +176,6 @@ class _RegisterPageState extends State<RegisterPage> {
                   onTap: _onRegister,
                 ),
 
-                const SizedBox(height: 32),
-
-                // ── Divider ──────────────────────────────────────────────
-                const _OrDivider(),
-
                 const SizedBox(height: 40),
               ],
             ),
@@ -336,11 +331,6 @@ class _LoginPageState extends State<LoginPage> {
                   onTap: _onLogin,
                 ),
 
-                const SizedBox(height: 32),
-
-                // ── Divider ──────────────────────────────────────────────
-                const _OrDivider(),
-
                 const SizedBox(height: 40),
               ],
             ),
@@ -384,29 +374,6 @@ class _AppWordmark extends StatelessWidget {
             letterSpacing: -0.2,
           ),
         ),
-      ],
-    );
-  }
-}
-
-class _OrDivider extends StatelessWidget {
-  const _OrDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        const Expanded(child: Divider(color: AppColors.border, thickness: 1)),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text(
-            'or',
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(fontSize: 12, letterSpacing: 0.5),
-          ),
-        ),
-        const Expanded(child: Divider(color: AppColors.border, thickness: 1)),
       ],
     );
   }
