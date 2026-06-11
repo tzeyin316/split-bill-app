@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../auth/controllers/auth_controller.dart';
+import '../group/pages/group_list_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -21,104 +22,26 @@ class _HomePageState extends State<HomePage> {
     Icons.person_rounded,
   ];
 
+  late final List<Widget> _pages = [
+    const GroupListPage(),
+    const _PlaceholderPage(label: 'Activity'),
+    _ProfilePage(onSignOut: _signOut),
+  ];
+
+  Future<void> _signOut() async {
+    await AuthController.instance.signOut();
+    if (mounted) context.go(AppConstants.routeLogin);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        elevation: 0,
-        surfaceTintColor: Colors.transparent,
-        centerTitle: false,
-        title: Row(
-          children: [
-            // Gradient pill wordmark — consistent with auth pages
-            Container(
-              width: 26,
-              height: 10,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(5),
-                gradient: const LinearGradient(
-                  colors: [AppColors.primary, AppColors.primaryLight],
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            const Text(
-              'Kongsi-Lah',
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-                letterSpacing: -0.2,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout_rounded,
-                color: AppColors.textSecondary, size: 20),
-            tooltip: 'Sign out',
-            onPressed: () async {
-              await AuthController.instance.signOut();
-              if (context.mounted) context.go(AppConstants.routeLogin);
-            },
-          ),
-        ],
+      // No global AppBar — each tab manages its own header
+      body: IndexedStack(
+        index: _currentIndex,
+        children: _pages,
       ),
-
-      // ── Body — placeholder until features are built ─────────────────────
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.12),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.group_add_rounded,
-                  color: AppColors.primary, size: 26),
-            ),
-            const SizedBox(height: 16),
-            const Text(
-              'No groups yet',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Create a group to start splitting bills\nwith your friends.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                color: AppColors.textSecondary,
-                height: 1.5,
-              ),
-            ),
-          ],
-        ),
-      ),
-
-      // ── FAB — primary action ─────────────────────────────────────────────
-      floatingActionButton: FloatingActionButton(
-        onPressed: () {
-          // TODO: open new group sheet
-        },
-        backgroundColor: AppColors.charcoal,
-        foregroundColor: Colors.white,
-        elevation: 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        child: const Icon(Icons.add_rounded),
-      ),
-
-      // ── Bottom nav ────────────────────────────────────────────────────────
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
           color: AppColors.surface,
@@ -150,9 +73,8 @@ class _HomePageState extends State<HomePage> {
                           _tabs[i],
                           style: TextStyle(
                             fontSize: 10,
-                            fontWeight: selected
-                                ? FontWeight.w600
-                                : FontWeight.w400,
+                            fontWeight:
+                                selected ? FontWeight.w600 : FontWeight.w400,
                             color: selected
                                 ? AppColors.charcoal
                                 : AppColors.textHint,
@@ -175,6 +97,75 @@ class _HomePageState extends State<HomePage> {
               }),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Placeholder tabs ──────────────────────────────────────────────────────────
+
+class _PlaceholderPage extends StatelessWidget {
+  final String label;
+  const _PlaceholderPage({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Text(label,
+          style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w500,
+              color: AppColors.textSecondary)),
+    );
+  }
+}
+
+class _ProfilePage extends StatelessWidget {
+  final VoidCallback onSignOut;
+  const _ProfilePage({required this.onSignOut});
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Profile',
+                style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary)),
+            const Spacer(),
+            GestureDetector(
+              onTap: onSignOut,
+              child: Container(
+                width: double.infinity,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border),
+                ),
+                alignment: Alignment.center,
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.logout_rounded,
+                        size: 18, color: AppColors.error),
+                    SizedBox(width: 8),
+                    Text('Sign Out',
+                        style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.error)),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

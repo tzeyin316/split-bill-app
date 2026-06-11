@@ -101,9 +101,9 @@ class _RegisterPageState extends State<RegisterPage> {
                       child: Text(
                         'Log In',
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppColors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.w700,
+                            ),
                       ),
                     ),
                   ],
@@ -276,9 +276,9 @@ class _LoginPageState extends State<LoginPage> {
                       child: Text(
                         'Sign Up',
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppColors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
+                              color: AppColors.textPrimary,
+                              fontWeight: FontWeight.w700,
+                            ),
                       ),
                     ),
                   ],
