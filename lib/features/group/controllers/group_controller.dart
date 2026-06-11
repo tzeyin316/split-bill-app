@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:math';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -166,19 +165,21 @@ class GroupController {
         'unclaimed_members': unclaimed,
         'all_members': members,
       });
-    } on Exception catch (_) {
-      return const GroupResult.fail(
-          'No internet connection. Please check your network and try again.');
     } catch (e) {
+      // Print the real error so we can see what's actually failing
+      print('[Supabase] lookupGroupCode FAILED: $e');
+
       final msg = e.toString().toLowerCase();
       if (msg.contains('network') ||
           msg.contains('socket') ||
-          msg.contains('connection')) {
+          msg.contains('failed host lookup') ||
+          msg.contains('connection refused') ||
+          msg.contains('no address associated')) {
         return const GroupResult.fail(
             'No internet connection. Please check your network and try again.');
       }
-      return const GroupResult.fail(
-          'Could not reach the server. Please try again.');
+      // Show the real Supabase error message during development
+      return GroupResult.fail('Error: ${e.toString()}');
     }
   }
 
@@ -190,9 +191,11 @@ class GroupController {
     required List<dynamic> allMembers,
   }) async {
     try {
+      print('[Supabase] claimMemberSlot: memberId=$memberId userId=$userId');
       await _client
           .from('member')
           .update({'user_id': userId}).eq('member_id', memberId);
+      print('[Supabase] claimMemberSlot UPDATE SUCCESS');
 
       await LocalDatabase.instance.insertGroupSynced(
         groupId: groupData['group_id'] as String,
@@ -216,18 +219,19 @@ class GroupController {
       }
 
       return const GroupResult.ok();
-    } on Exception catch (_) {
-      return const GroupResult.fail(
-          'No internet connection. Please check your network and try again.');
     } catch (e) {
+      print('[Supabase] claimMemberSlot FAILED: $e');
+
       final msg = e.toString().toLowerCase();
       if (msg.contains('network') ||
           msg.contains('socket') ||
-          msg.contains('connection')) {
+          msg.contains('failed host lookup') ||
+          msg.contains('connection refused') ||
+          msg.contains('no address associated')) {
         return const GroupResult.fail(
             'No internet connection. Please check your network and try again.');
       }
-      return const GroupResult.fail('Could not join group. Please try again.');
+      return GroupResult.fail('Error: ${e.toString()}');
     }
   }
 
