@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../controllers/group_controller.dart';
 import 'create_group_page.dart';
+import 'group_detail_page.dart';
 import 'join_group_page.dart';
 
 class GroupListPage extends StatefulWidget {
@@ -26,11 +27,7 @@ class _GroupListPageState extends State<GroupListPage> {
     setState(() => _loading = true);
     final userId = Supabase.instance.client.auth.currentUser?.id ?? '';
     final groups = await GroupController.instance.loadMyGroups(userId);
-    if (mounted)
-      setState(() {
-        _groups = groups;
-        _loading = false;
-      });
+    if (mounted) setState(() { _groups = groups; _loading = false; });
   }
 
   void _showAddGroupSheet() {
@@ -62,10 +59,7 @@ class _GroupListPageState extends State<GroupListPage> {
         children: [
           Column(
             children: [
-              // ── Header (Clean Title Only) ───────────────────────────────────
               const _GroupHeader(),
-
-              // ── List ────────────────────────────────────────────────────────
               Expanded(
                 child: _loading
                     ? const Center(
@@ -77,41 +71,48 @@ class _GroupListPageState extends State<GroupListPage> {
                             color: AppColors.primary,
                             onRefresh: _loadGroups,
                             child: ListView.separated(
-                              padding:
-                                  const EdgeInsets.fromLTRB(20, 16, 20, 100),
+                              padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
                               itemCount: _groups.length,
                               separatorBuilder: (_, __) =>
                                   const SizedBox(height: 10),
-                              itemBuilder: (_, i) =>
-                                  _GroupCard(group: _groups[i]),
+                              itemBuilder: (_, i) => _GroupCard(
+                                group: _groups[i],
+                                onTap: () {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => GroupDetailPage(
+                                        groupId: _groups[i]['group_id'] as String,
+                                        groupName: _groups[i]['group_name'] as String,
+                                        groupEmoji: _groups[i]['group_emoji'] as String? ?? '👥',
+                                        baseCurrency: _groups[i]['base_currency'] as String,
+                                      ),
+                                    ),
+                                  ).then((_) => _loadGroups());
+                                },
+                              ),
                             ),
                           ),
               ),
             ],
           ),
 
-          // ── Bottom Right Corner Actions (Square Rounded Plus Button) ─────
+          // ── + button bottom-right ─────────────────────────────────────
           Positioned(
             right: 20,
-            bottom:
-                24, // Sits comfortably right above standard bottom nav bar thresholds
+            bottom: 24,
             child: Material(
               color: AppColors.primary,
               elevation: 4,
               shadowColor: AppColors.primary.withValues(alpha: 0.3),
-              borderRadius: BorderRadius.circular(
-                  14), // Gives the requested modern rounded square look
+              borderRadius: BorderRadius.circular(14),
               child: InkWell(
                 onTap: _showAddGroupSheet,
                 borderRadius: BorderRadius.circular(14),
                 child: const SizedBox(
                   width: 54,
                   height: 54,
-                  child: Icon(
-                    Icons.add_rounded,
-                    color: Colors.white,
-                    size: 28,
-                  ),
+                  child: Icon(Icons.add_rounded, color: Colors.white, size: 28),
                 ),
               ),
             ),
@@ -138,10 +139,7 @@ class _GroupHeader extends StatelessWidget {
         right: 20,
         bottom: 14,
       ),
-      child: Text(
-        'Group',
-        style: Theme.of(context).textTheme.displayMedium,
-      ),
+      child: Text('Group', style: Theme.of(context).textTheme.displayMedium),
     );
   }
 }
@@ -150,10 +148,12 @@ class _GroupHeader extends StatelessWidget {
 
 class _GroupCard extends StatelessWidget {
   final Map<String, dynamic> group;
-  const _GroupCard({required this.group});
+  final VoidCallback onTap;
+  const _GroupCard({required this.group, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
+    final emoji = group['group_emoji'] as String? ?? '👥';
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -165,21 +165,39 @@ class _GroupCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
-          onTap: () {
-            // Navigate to group detail
-          },
+          onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Row(
               children: [
+                Container(
+                  width: 42, height: 42,
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceVariant,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(emoji, style: const TextStyle(fontSize: 22)),
+                ),
+                const SizedBox(width: 14),
                 Expanded(
-                  child: Text(
-                    group['group_name'] as String? ?? '',
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        group['group_name'] as String? ?? '',
+                        style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        group['base_currency'] as String? ?? '',
+                        style: const TextStyle(
+                            fontSize: 12, color: AppColors.textSecondary),
+                      ),
+                    ],
                   ),
                 ),
                 const Icon(Icons.chevron_right_rounded,
@@ -206,8 +224,7 @@ class _EmptyState extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 60,
-            height: 60,
+            width: 60, height: 60,
             decoration: BoxDecoration(
               color: AppColors.primary.withValues(alpha: 0.10),
               shape: BoxShape.circle,
@@ -217,16 +234,12 @@ class _EmptyState extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           const Text('No groups yet',
-              style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary)),
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
           const SizedBox(height: 6),
           const Text(
             'Create or join a group to start\nsplitting bills with friends.',
             textAlign: TextAlign.center,
-            style: TextStyle(
-                fontSize: 13, color: AppColors.textSecondary, height: 1.5),
+            style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.5),
           ),
         ],
       ),
@@ -234,7 +247,7 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-// ── Add Group Bottom Sheet ────────────────────────────────────────────────────
+// ── Bottom Sheet ──────────────────────────────────────────────────────────────
 
 class _AddGroupSheet extends StatelessWidget {
   final VoidCallback onCreateTap;
@@ -246,40 +259,22 @@ class _AddGroupSheet extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
-      ),
+          color: AppColors.surface, borderRadius: BorderRadius.circular(20)),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Padding(
             padding: const EdgeInsets.only(top: 12, bottom: 8),
             child: Container(
-              width: 36,
-              height: 4,
+              width: 36, height: 4,
               decoration: BoxDecoration(
-                color: AppColors.border,
-                borderRadius: BorderRadius.circular(2),
-              ),
+                  color: AppColors.border, borderRadius: BorderRadius.circular(2)),
             ),
           ),
           const SizedBox(height: 4),
-          _SheetOption(
-            icon: Icons.add_circle_outline_rounded,
-            label: 'Create a New Group',
-            onTap: onCreateTap,
-          ),
-          const Divider(
-              height: 1,
-              thickness: 0.8,
-              indent: 16,
-              endIndent: 16,
-              color: AppColors.border),
-          _SheetOption(
-            icon: Icons.group_add_outlined,
-            label: 'Join an Existing Group',
-            onTap: onJoinTap,
-          ),
+          _SheetOption(icon: Icons.add_circle_outline_rounded, label: 'Create a New Group', onTap: onCreateTap),
+          const Divider(height: 1, thickness: 0.8, indent: 16, endIndent: 16, color: AppColors.border),
+          _SheetOption(icon: Icons.group_add_outlined, label: 'Join an Existing Group', onTap: onJoinTap),
           const SizedBox(height: 12),
         ],
       ),
@@ -291,9 +286,7 @@ class _SheetOption extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-
-  const _SheetOption(
-      {required this.icon, required this.label, required this.onTap});
+  const _SheetOption({required this.icon, required this.label, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -306,25 +299,13 @@ class _SheetOption extends StatelessWidget {
           child: Row(
             children: [
               Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: AppColors.surfaceVariant,
-                  borderRadius: BorderRadius.circular(10),
-                ),
+                width: 38, height: 38,
+                decoration: BoxDecoration(color: AppColors.surfaceVariant, borderRadius: BorderRadius.circular(10)),
                 child: Icon(icon, color: AppColors.textPrimary, size: 20),
               ),
               const SizedBox(width: 16),
-              Expanded(
-                child: Text(label,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.textPrimary,
-                    )),
-              ),
-              const Icon(Icons.chevron_right_rounded,
-                  color: AppColors.textHint, size: 20),
+              Expanded(child: Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: AppColors.textPrimary))),
+              const Icon(Icons.chevron_right_rounded, color: AppColors.textHint, size: 20),
             ],
           ),
         ),
