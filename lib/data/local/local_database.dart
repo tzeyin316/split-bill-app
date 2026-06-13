@@ -164,9 +164,11 @@ class LocalDatabase {
         to_user_id   TEXT NOT NULL REFERENCES member(member_id) ON DELETE RESTRICT,
         group_id     TEXT NOT NULL REFERENCES "group"(group_id) ON DELETE CASCADE,
         description  TEXT,
-        amount       REAL NOT NULL,
+        ori_amount       REAL NOT NULL,
+        converted_amount       REAL NOT NULL,
         currency     TEXT NOT NULL
                      CHECK ($_kCurrencyCheck),
+        exchange_rate REAL NOT NULL DEFAULT 1.0,
         payment_date TEXT NOT NULL DEFAULT (datetime('now')),
         synced_db    INTEGER NOT NULL DEFAULT 0,
         CHECK (from_user_id != to_user_id)
@@ -182,8 +184,15 @@ class LocalDatabase {
 
     // Drop in reverse FK dependency order
     for (final table in [
-      'payment', 'receipt', 'item', 'split', 'tax',
-      'expense', 'member', '"group"', 'profile',
+      'payment',
+      'receipt',
+      'item',
+      'split',
+      'tax',
+      'expense',
+      'member',
+      '"group"',
+      'profile',
     ]) {
       await db.execute('DROP TABLE IF EXISTS $table');
     }
