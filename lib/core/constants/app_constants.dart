@@ -14,7 +14,7 @@ class AppConstants {
 
   // ── SQLite ────────────────────────────────────────────────────────────────
   static const localDbName = 'kongsilah.db';
-  static const localDbVersion = 1;
+  static const localDbVersion = 2;
 
   // ── Routes ────────────────────────────────────────────────────────────────
   static const routeLogin = '/login';

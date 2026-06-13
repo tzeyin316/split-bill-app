@@ -27,7 +27,11 @@ class _GroupListPageState extends State<GroupListPage> {
     setState(() => _loading = true);
     final userId = Supabase.instance.client.auth.currentUser?.id ?? '';
     final groups = await GroupController.instance.loadMyGroups(userId);
-    if (mounted) setState(() { _groups = groups; _loading = false; });
+    if (mounted)
+      setState(() {
+        _groups = groups;
+        _loading = false;
+      });
   }
 
   void _showAddGroupSheet() {
@@ -71,7 +75,8 @@ class _GroupListPageState extends State<GroupListPage> {
                             color: AppColors.primary,
                             onRefresh: _loadGroups,
                             child: ListView.separated(
-                              padding: const EdgeInsets.fromLTRB(20, 16, 20, 100),
+                              padding:
+                                  const EdgeInsets.fromLTRB(20, 16, 20, 100),
                               itemCount: _groups.length,
                               separatorBuilder: (_, __) =>
                                   const SizedBox(height: 10),
@@ -82,10 +87,12 @@ class _GroupListPageState extends State<GroupListPage> {
                                     context,
                                     MaterialPageRoute(
                                       builder: (_) => GroupDetailPage(
-                                        groupId: _groups[i]['group_id'] as String,
-                                        groupName: _groups[i]['group_name'] as String,
-                                        groupEmoji: _groups[i]['group_emoji'] as String? ?? '👥',
-                                        baseCurrency: _groups[i]['base_currency'] as String,
+                                        groupId:
+                                            _groups[i]['group_id'] as String,
+                                        groupName:
+                                            _groups[i]['group_name'] as String,
+                                        baseCurrency: _groups[i]
+                                            ['base_currency'] as String,
                                       ),
                                     ),
                                   ).then((_) => _loadGroups());
@@ -153,7 +160,6 @@ class _GroupCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final emoji = group['group_emoji'] as String? ?? '👥';
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -170,16 +176,6 @@ class _GroupCard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             child: Row(
               children: [
-                Container(
-                  width: 42, height: 42,
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceVariant,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(emoji, style: const TextStyle(fontSize: 22)),
-                ),
-                const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -224,7 +220,8 @@ class _EmptyState extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 60, height: 60,
+            width: 60,
+            height: 60,
             decoration: BoxDecoration(
               color: AppColors.primary.withValues(alpha: 0.10),
               shape: BoxShape.circle,
@@ -234,12 +231,16 @@ class _EmptyState extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           const Text('No groups yet',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
+              style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary)),
           const SizedBox(height: 6),
           const Text(
             'Create or join a group to start\nsplitting bills with friends.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.5),
+            style: TextStyle(
+                fontSize: 13, color: AppColors.textSecondary, height: 1.5),
           ),
         ],
       ),
@@ -266,15 +267,28 @@ class _AddGroupSheet extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 12, bottom: 8),
             child: Container(
-              width: 36, height: 4,
+              width: 36,
+              height: 4,
               decoration: BoxDecoration(
-                  color: AppColors.border, borderRadius: BorderRadius.circular(2)),
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(2)),
             ),
           ),
           const SizedBox(height: 4),
-          _SheetOption(icon: Icons.add_circle_outline_rounded, label: 'Create a New Group', onTap: onCreateTap),
-          const Divider(height: 1, thickness: 0.8, indent: 16, endIndent: 16, color: AppColors.border),
-          _SheetOption(icon: Icons.group_add_outlined, label: 'Join an Existing Group', onTap: onJoinTap),
+          _SheetOption(
+              icon: Icons.add_circle_outline_rounded,
+              label: 'Create a New Group',
+              onTap: onCreateTap),
+          const Divider(
+              height: 1,
+              thickness: 0.8,
+              indent: 16,
+              endIndent: 16,
+              color: AppColors.border),
+          _SheetOption(
+              icon: Icons.group_add_outlined,
+              label: 'Join an Existing Group',
+              onTap: onJoinTap),
           const SizedBox(height: 12),
         ],
       ),
@@ -286,7 +300,8 @@ class _SheetOption extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  const _SheetOption({required this.icon, required this.label, required this.onTap});
+  const _SheetOption(
+      {required this.icon, required this.label, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -299,13 +314,22 @@ class _SheetOption extends StatelessWidget {
           child: Row(
             children: [
               Container(
-                width: 38, height: 38,
-                decoration: BoxDecoration(color: AppColors.surfaceVariant, borderRadius: BorderRadius.circular(10)),
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                    color: AppColors.surfaceVariant,
+                    borderRadius: BorderRadius.circular(10)),
                 child: Icon(icon, color: AppColors.textPrimary, size: 20),
               ),
               const SizedBox(width: 16),
-              Expanded(child: Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: AppColors.textPrimary))),
-              const Icon(Icons.chevron_right_rounded, color: AppColors.textHint, size: 20),
+              Expanded(
+                  child: Text(label,
+                      style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textPrimary))),
+              const Icon(Icons.chevron_right_rounded,
+                  color: AppColors.textHint, size: 20),
             ],
           ),
         ),

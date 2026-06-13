@@ -103,7 +103,7 @@ class GroupController {
         print('[Supabase] group insert FAILED: $e');
       }
 
-// Remote Sync — Bulk Member Insertion
+      // Remote Sync — Bulk Member Insertion
       for (var i = 0; i < memberNames.length; i++) {
         final linkedUserId =
             (i == 0 && createdByUserId.isNotEmpty) ? createdByUserId : null;
@@ -166,7 +166,6 @@ class GroupController {
         'all_members': members,
       });
     } catch (e) {
-      // Print the real error so we can see what's actually failing
       print('[Supabase] lookupGroupCode FAILED: $e');
 
       final msg = e.toString().toLowerCase();
@@ -178,7 +177,6 @@ class GroupController {
         return const GroupResult.fail(
             'No internet connection. Please check your network and try again.');
       }
-      // Show the real Supabase error message during development
       return GroupResult.fail('Error: ${e.toString()}');
     }
   }
@@ -235,7 +233,25 @@ class GroupController {
     }
   }
 
+  // ── Load My Groups (Supabase) ─────────────────────────────────────────────
+
   Future<List<Map<String, dynamic>>> loadMyGroups(String userId) async {
-    return LocalDatabase.instance.getGroupsByUser(userId);
+    try {
+      final rows = await _client
+          .from('member')
+          .select('group:group_id(group_id, group_name, group_code, base_currency, created_at)')
+          .eq('user_id', userId)
+          .eq('status', 'active');
+
+      return (rows as List)
+          .map((row) => Map<String, dynamic>.from(row['group'] as Map))
+          .where((g) => g['group_id'] != null)
+          .toList()
+        ..sort((a, b) => (b['created_at'] as String)
+            .compareTo(a['created_at'] as String));
+    } catch (e) {
+      print('[Supabase] loadMyGroups FAILED: $e');
+      return [];
+    }
   }
 }

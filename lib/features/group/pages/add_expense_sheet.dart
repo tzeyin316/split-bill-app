@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
-
+import '../../../data/local/local_database.dart'; // Adjust this path to where your file actually is
 import '../../../core/theme/app_theme.dart';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -25,16 +25,63 @@ const _kCategories = [
 const _kSplitMethods = ['equal', 'amount', 'item'];
 const _kSplitMethodLabels = ['Equally', 'By Amount', 'By Item'];
 
-const _kIncomeTaxCategories = <String>[
-  'Medical (Self/Spouse/Child)',
-  'Education Fees (Self)',
-  'Lifestyle (Books/Sports/Internet)',
-  'Child Care',
-  'Breastfeeding Equipment',
-  'Disabled Equipment',
-  'EV Charging Facility',
-  'Others',
+// Tax relief entries: (label, dbCode, isSelectable)
+// Only leaf nodes (no subcategories, or the subcategories themselves) are selectable.
+class _TaxReliefEntry {
+  final String label;
+  final String code;
+  final bool isHeader; // headers cannot be selected
+  const _TaxReliefEntry(this.label, this.code, {this.isHeader = false});
+}
+
+const _kTaxReliefEntries = <_TaxReliefEntry>[
+  _TaxReliefEntry('1 – Individual & dependent relatives', '1'),
+  _TaxReliefEntry('2 – Parents & grandparents', '2', isHeader: true),
+  _TaxReliefEntry('  2.1 – Medical / Carer', '2.1'),
+  _TaxReliefEntry('  2.2 – Medical Exam', '2.2'),
+  _TaxReliefEntry('3 – Basic supporting equipment for disabled', '3'),
+  _TaxReliefEntry('4 – Disabled individual', '4'),
+  _TaxReliefEntry('5 – Education fees (Self)', '5', isHeader: true),
+  _TaxReliefEntry('  5.1 – Technical/vocational/law/accounting/science', '5.1'),
+  _TaxReliefEntry('  5.2 – Masters / PhD', '5.2'),
+  _TaxReliefEntry('  5.3 – Upskilling', '5.3'),
+  _TaxReliefEntry('6 – Medical expenses', '6', isHeader: true),
+  _TaxReliefEntry('  6.1 – Serious diseases (Self/Spouse/Child)', '6.1'),
+  _TaxReliefEntry('  6.2 – Fertility treatment (Self/Spouse)', '6.2'),
+  _TaxReliefEntry('  6.3 – Vaccination (Self/Spouse/Child)', '6.3'),
+  _TaxReliefEntry('  6.4 – Dental examination and treatment', '6.4'),
+  _TaxReliefEntry('7 – Restricted Medical', '7', isHeader: true),
+  _TaxReliefEntry('  7.1 – Exam', '7.1'),
+  _TaxReliefEntry('  7.2 – COVID', '7.2'),
+  _TaxReliefEntry('  7.3 – Mental Health', '7.3'),
+  _TaxReliefEntry('  7.4 – Equipment', '7.4'),
+  _TaxReliefEntry('  7.5 – Tests', '7.5'),
+  _TaxReliefEntry('8 – Child < 18 disability', '8', isHeader: true),
+  _TaxReliefEntry('  8.1 – Diagnosis', '8.1'),
+  _TaxReliefEntry('  8.2 – Early intervention', '8.2'),
+  _TaxReliefEntry('9 – Lifestyle (Books/Computer/Smartphone/Internet)', '9'),
+  _TaxReliefEntry('10 – Lifestyle (Sports/Gym/Competition)', '10'),
+  _TaxReliefEntry('11 – Breastfeeding equipment', '11'),
+  _TaxReliefEntry('12 – Child care fees (Registered, child ≤ 6)', '12'),
+  _TaxReliefEntry('13 – Net deposit in SSPN', '13'),
+  _TaxReliefEntry('14 – Husband / Wife / Alimony', '14'),
+  _TaxReliefEntry('15 – Disabled husband / wife', '15'),
+  _TaxReliefEntry('16a – Unmarried child (< 18)', '16a'),
+  _TaxReliefEntry('16b – Unmarried child (18+ in Education)', '16b'),
+  _TaxReliefEntry('16c – Disabled child', '16c'),
+  _TaxReliefEntry('17 – Life insurance & EPF', '17', isHeader: true),
+  _TaxReliefEntry('  17.1 – Mandatory/Voluntary EPF', '17.1'),
+  _TaxReliefEntry('  17.2 – Life Insurance / Takaful', '17.2'),
+  _TaxReliefEntry('18 – PRS / Deferred Annuity', '18'),
+  _TaxReliefEntry('19 – Education and medical insurance', '19'),
+  _TaxReliefEntry('20 – SOCSO / PERKESO', '20'),
+  _TaxReliefEntry('21 – EV charging / Food waste machine', '21'),
+  _TaxReliefEntry('22 – Housing loan interest', '22'),
 ];
+
+// Only selectable entries (leaf nodes)
+final _kSelectableTaxRelief =
+    _kTaxReliefEntries.where((e) => !e.isHeader).toList();
 
 const _kCurrencies = [
   'MYR',
@@ -245,6 +292,9 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
 
   bool get _isSameCurrency => _currency == widget.baseCurrency;
 
+  double get _exchangeRate =>
+      _isSameCurrency ? 1.0 : (double.tryParse(_exchangeRateCtrl.text) ?? 1.0);
+
   @override
   void initState() {
     super.initState();
@@ -282,20 +332,21 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
       String? myMemberId;
       for (final m in list) {
         if ((m['user_id'] as String?) == myId) {
-          myMemberId = m['member_id'] as String;
+          myMemberId = (m['member_id'] as String).replaceAll(' ', '');
         }
       }
       final splits = list
           .map((m) => _SplitMember(
-                memberId: m['member_id'] as String,
+                memberId: (m['member_id'] as String).replaceAll(' ', ''),
                 displayName: m['display_name'] as String? ?? 'Unknown',
               ))
           .toList();
       if (mounted) {
         setState(() {
           _members = list;
-          _paidByMemberId = myMemberId ??
-              (list.isNotEmpty ? list[0]['member_id'] as String : null);
+          _paidByMemberId = (myMemberId ??
+              (list.isNotEmpty ? list[0]['member_id'] as String : null))
+              ?.replaceAll(' ', '');
           _incomeTaxMemberId = _paidByMemberId;
           _splits = splits;
           _loadingMembers = false;
@@ -532,11 +583,10 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     });
     try {
       final expenseId = _uuid.v4();
-      final exchangeRate = _isSameCurrency
-          ? 1.0
-          : (double.tryParse(_exchangeRateCtrl.text) ?? 1.0);
+      final exchangeRate = _exchangeRate;
+      final totalAmount = _grandTotal;
       final convertedAmount =
-          !_isSameCurrency ? _grandTotal * exchangeRate : null;
+          _isSameCurrency ? totalAmount : totalAmount * exchangeRate;
 
       String? incomeTaxUserId;
       if (_incomeTaxMemberId != null) {
@@ -547,16 +597,34 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         incomeTaxUserId = m['user_id'] as String?;
       }
 
+      final localDb = LocalDatabase.instance;
+
+      // ── Local DB: expense ────────────────────────────────────────────────
+      await localDb.insertExpense(
+        expenseId: expenseId,
+        groupId: widget.groupId,
+        date: _date.toIso8601String(),
+        category: _category,
+        totalAmount: totalAmount,
+        currency: _currency,
+        convertedAmount: convertedAmount,
+        splitMethod: _splitMethod,
+        paidBy: _paidByMemberId,
+        incomeTaxUserId: incomeTaxUserId,
+        incomeTaxCategory: _incomeTaxCategory,
+      );
+
+      // ── Supabase: expense ────────────────────────────────────────────────
       await _client.from('expense').insert({
         'expense_id': expenseId,
         'group_id': widget.groupId,
         'date': _date.toUtc().toIso8601String(),
-        if (_descCtrl.text.trim().isNotEmpty)
-          'description': _descCtrl.text.trim(),
+        'description': _descCtrl.text.trim(),
         'category': _category,
-        'total_amount': _grandTotal,
+        'total_amount': totalAmount,
         'currency': _currency,
-        if (convertedAmount != null) 'converted_amount': convertedAmount,
+        'converted_amount': convertedAmount,
+        'exchange_rate': exchangeRate,
         'split_method': _splitMethod,
         'paid_by': _paidByMemberId,
         if (_incomeTaxCategory != null)
@@ -564,61 +632,150 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         if (incomeTaxUserId != null) 'income_tax_user_id': incomeTaxUserId,
       });
 
+      // ── Items ────────────────────────────────────────────────────────────
       if (!_useTotal) {
         for (final item in _items) {
+          final unitPrice = double.tryParse(item.priceCtrl.text) ?? 0.0;
+          final convertedPrice =
+              _isSameCurrency ? unitPrice : unitPrice * exchangeRate;
+
+          await localDb.insertItem(
+            itemId: item.id,
+            expenseId: expenseId,
+            itemName: item.nameCtrl.text.trim(),
+            quantity: (double.tryParse(item.qtyCtrl.text) ?? 0.0).toInt(),
+            unitPrice: unitPrice,
+            convertedPrice: convertedPrice,
+          );
+
           await _client.from('item').insert({
             'item_id': item.id,
             'expense_id': expenseId,
             'item_name': item.nameCtrl.text.trim(),
             'quantity': double.tryParse(item.qtyCtrl.text) ?? 0.0,
-            'unit_price': double.tryParse(item.priceCtrl.text) ?? 0.0,
+            'unit_price': unitPrice,
+            'converted_price': convertedPrice,
           });
         }
       }
 
+      // ── Taxes ────────────────────────────────────────────────────────────
       for (final tax in _taxes) {
+        final taxId = _uuid.v4();
         final rate = double.tryParse(tax.rateCtrl.text) ?? 0.0;
+        final taxAmount = _itemsSubtotal * rate / 100;
+        final convertedTaxAmt =
+            _isSameCurrency ? taxAmount : taxAmount * exchangeRate;
+
+        await localDb.insertTax(
+          taxId: taxId,
+          expenseId: expenseId,
+          taxName: tax.nameCtrl.text.trim(),
+          taxRate: rate,
+          taxAmount: taxAmount,
+          convertedTaxAmt: convertedTaxAmt,
+        );
+
         await _client.from('tax').insert({
-          'tax_id': _uuid.v4(),
+          'tax_id': taxId,
           'expense_id': expenseId,
           'tax_name': tax.nameCtrl.text.trim(),
           'tax_rate': rate,
-          'tax_amount': _itemsSubtotal * rate / 100,
+          'tax_amount': taxAmount,
+          'converted_tax_amt': convertedTaxAmt,
         });
       }
 
+      // ── Splits ───────────────────────────────────────────────────────────
       for (final split in _splits) {
         if (_splitMethod == 'equal' || _splitMethod == 'amount') {
           if (split.included) {
+            final splitId = _uuid.v4();
+            final amountOwed = double.tryParse(split.amountCtrl.text) ?? 0.0;
+            final convertedAmtOwed =
+                _isSameCurrency ? amountOwed : amountOwed * exchangeRate;
+
+            await localDb.insertSplit(
+              splitId: splitId,
+              expenseId: expenseId,
+              debtorId: split.memberId,
+              creditorId: _paidByMemberId!,
+              amountOwed: amountOwed,
+              convertedAmtOwed: convertedAmtOwed,
+            );
+
             await _client.from('split').insert({
-              'split_id': _uuid.v4(),
+              'split_id': splitId,
               'expense_id': expenseId,
               'debtor_id': split.memberId,
               'creditor_id': _paidByMemberId,
-              'amount_owed': double.tryParse(split.amountCtrl.text) ?? 0.0,
+              'amount_owed': amountOwed,
+              'converted_amt_owed': convertedAmtOwed,
             });
           }
         } else if (_splitMethod == 'item' && !_useTotal) {
           final dynamicShareAmount =
               double.tryParse(split.amountCtrl.text) ?? 0.0;
           if (dynamicShareAmount > 0) {
+            final splitId = _uuid.v4();
+            final convertedAmtOwed = _isSameCurrency
+                ? dynamicShareAmount
+                : dynamicShareAmount * exchangeRate;
+
+            await localDb.insertSplit(
+              splitId: splitId,
+              expenseId: expenseId,
+              debtorId: split.memberId,
+              creditorId: _paidByMemberId!,
+              amountOwed: dynamicShareAmount,
+              convertedAmtOwed: convertedAmtOwed,
+            );
+
             await _client.from('split').insert({
-              'split_id': _uuid.v4(),
+              'split_id': splitId,
               'expense_id': expenseId,
               'debtor_id': split.memberId,
               'creditor_id': _paidByMemberId,
               'amount_owed': dynamicShareAmount,
+              'converted_amt_owed': convertedAmtOwed,
             });
           }
         }
       }
 
-      if (_receiptLocalPath != null) {
+      // ── Receipt ──────────────────────────────────────────────────────────
+      if (_receiptLocalPath != null && _receiptFile != null) {
+        final receiptId = _uuid.v4();
+        final fileExt = _receiptLocalPath!.split('.').last.toLowerCase();
+        final storagePath = 'receipts/$expenseId/$receiptId.$fileExt';
+
+        String? onlinePath;
+        try {
+          final bytes = await _receiptFile!.readAsBytes();
+          await _client.storage
+              .from('receipts')
+              .uploadBinary(storagePath, bytes,
+                  fileOptions: FileOptions(
+                    contentType: 'image/$fileExt',
+                    upsert: false,
+                  ));
+          onlinePath = storagePath;
+        } catch (_) {
+          // Upload failed — still save locally, online_path stays null
+        }
+
+        await localDb.insertReceipt(
+          receiptId: receiptId,
+          expenseId: expenseId,
+          localPath: _receiptLocalPath,
+          onlinePath: onlinePath,
+        );
+
         await _client.from('receipt').insert({
-          'receipt_id': _uuid.v4(),
+          'receipt_id': receiptId,
           'expense_id': expenseId,
           'local_path': _receiptLocalPath,
-          'online_path': null,
+          'online_path': onlinePath,
         });
       }
 
@@ -630,7 +787,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _generalError = 'Could not save expense record. Please try again.';
+          _generalError = 'Save failed: ${e.toString()}';
         });
       }
     }
@@ -855,7 +1012,9 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                   setState(() {
                     _currency = v!;
                     if (_isSameCurrency) {
-                      _exchangeRateCtrl.text = '1.00';
+                      _exchangeRateCtrl.text = '';
+                    } else {
+                      _exchangeRateCtrl.clear();
                     }
                   });
                 },
@@ -865,7 +1024,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             Expanded(
               child: _Field(
                 controller: _exchangeRateCtrl,
-                hint: '1.00',
+                hint: _isSameCurrency ? '1.00' : 'Enter rate',
                 prefix: '1 $_currency = ',
                 enabled: !_isSameCurrency,
                 keyboardType:
@@ -873,6 +1032,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                 inputFormatters: [
                   FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
                 ],
+                onChanged: (_) => setState(() {}),
               ),
             ),
           ]),
@@ -1006,6 +1166,9 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             setState(() {});
             _recalcSplits();
           },
+          convertedGrandTotal:
+              _isSameCurrency ? null : _grandTotal * _exchangeRate,
+          baseCurrency: _isSameCurrency ? null : widget.baseCurrency,
         ),
         const SizedBox(height: 8),
       ],
@@ -1160,6 +1323,9 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                         setState(() {});
                         if (_attemptedStep2) _validateStep2();
                       },
+                      baseCurrency:
+                          _isSameCurrency ? null : widget.baseCurrency,
+                      exchangeRate: _exchangeRate,
                     ),
                   ],
                 ],
@@ -1325,12 +1491,24 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                         Text(s.displayName,
                             style: const TextStyle(
                                 color: Colors.white, fontSize: 13)),
-                        Text(
-                          '$_currency ${s.amountCtrl.text.isEmpty ? "0.00" : s.amountCtrl.text}',
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 13),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              '$_currency ${s.amountCtrl.text.isEmpty ? "0.00" : s.amountCtrl.text}',
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13),
+                            ),
+                            if (!_isSameCurrency)
+                              Text(
+                                '≈ ${widget.baseCurrency} ${((double.tryParse(s.amountCtrl.text) ?? 0) * _exchangeRate).toStringAsFixed(2)}',
+                                style: TextStyle(
+                                    color: Colors.white.withOpacity(0.6),
+                                    fontSize: 10),
+                              ),
+                          ],
                         ),
                       ],
                     ),
@@ -1346,40 +1524,51 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
   // ── Step 3 Layout View ─────────────────────────────────────────────────────
 
   Widget _buildStep3() {
+    final bool taxCategoryChosen = _incomeTaxCategory != null;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _FieldLabel('Income Tax Relief Category'),
         _Pad(
-          child: _Dropdown<String>(
-            value: _incomeTaxCategory,
-            hint: 'Select Category (Optional)',
-            items: _kIncomeTaxCategories,
-            labelOf: (v) => v,
-            onChanged: (v) => setState(() => _incomeTaxCategory = v),
-            nullable: true,
+          child: _TaxReliefDropdown(
+            selectedCode: _incomeTaxCategory,
+            onChanged: (code) => setState(() {
+              _incomeTaxCategory = code;
+              // When category is cleared back to None, also wipe the claimant
+              // so income_tax_user_id stays NULL in both local DB and Supabase.
+              if (code == null) _incomeTaxMemberId = null;
+            }),
           ),
         ),
         _FieldLabel('Claimed Under'),
         _Pad(
-          child: _members.isEmpty
-              ? _Tile(
-                  child: Text('No members in this group.',
-                      style:
-                          TextStyle(fontSize: 13, color: AppColors.textHint)),
-                )
-              : _Dropdown<String>(
-                  value: _incomeTaxMemberId,
-                  hint: 'Select Member (Optional)',
-                  items: _members.map((m) => m['member_id'] as String).toList(),
-                  labelOf: (v) {
-                    final m = _members.firstWhere((m) => m['member_id'] == v,
-                        orElse: () => {'display_name': v});
-                    return m['display_name'] as String? ?? v;
-                  },
-                  onChanged: (v) => setState(() => _incomeTaxMemberId = v),
-                  nullable: true,
-                ),
+          child: Opacity(
+            opacity: taxCategoryChosen ? 1.0 : 0.38,
+            child: AbsorbPointer(
+              absorbing: !taxCategoryChosen,
+              child: _members.isEmpty
+                  ? _Tile(
+                      child: Text('No members in this group.',
+                          style:
+                              TextStyle(fontSize: 13, color: AppColors.textHint)),
+                    )
+                  : _Dropdown<String>(
+                      value: taxCategoryChosen ? _incomeTaxMemberId : null,
+                      hint: taxCategoryChosen
+                          ? 'Select Member (Optional)'
+                          : 'Select a category first',
+                      items: _members.map((m) => m['member_id'] as String).toList(),
+                      labelOf: (v) {
+                        final m = _members.firstWhere((m) => m['member_id'] == v,
+                            orElse: () => {'display_name': v});
+                        return m['display_name'] as String? ?? v;
+                      },
+                      onChanged: (v) => setState(() => _incomeTaxMemberId = v),
+                      nullable: true,
+                    ),
+            ),
+          ),
         ),
         _FieldLabel('Receipt'),
         _Pad(
@@ -1905,6 +2094,9 @@ class _TotalsBlock extends StatelessWidget {
   final double grandTotal;
   final String currency;
   final VoidCallback onChanged;
+  // Conversion fields — null when same currency as base
+  final double? convertedGrandTotal;
+  final String? baseCurrency;
 
   const _TotalsBlock({
     required this.itemsSubtotal,
@@ -1914,6 +2106,8 @@ class _TotalsBlock extends StatelessWidget {
     required this.grandTotal,
     required this.currency,
     required this.onChanged,
+    this.convertedGrandTotal,
+    this.baseCurrency,
   });
 
   @override
@@ -1998,6 +2192,24 @@ class _TotalsBlock extends StatelessWidget {
                         color: AppColors.primary)),
               ],
             ),
+            if (convertedGrandTotal != null && baseCurrency != null) ...[
+              const SizedBox(height: 6),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text('≈ in $baseCurrency',
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.textSecondary)),
+                  Text(
+                    '$baseCurrency ${convertedGrandTotal!.toStringAsFixed(2)}',
+                    style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -2013,6 +2225,8 @@ class _SplitMemberTile extends StatelessWidget {
   final String currency;
   final ValueChanged<bool> onToggle;
   final VoidCallback onAmountChanged;
+  final String? baseCurrency;
+  final double exchangeRate;
 
   const _SplitMemberTile({
     required this.split,
@@ -2020,6 +2234,8 @@ class _SplitMemberTile extends StatelessWidget {
     required this.currency,
     required this.onToggle,
     required this.onAmountChanged,
+    this.baseCurrency,
+    this.exchangeRate = 1.0,
   });
 
   @override
@@ -2081,31 +2297,62 @@ class _SplitMemberTile extends StatelessWidget {
           ),
         ),
         SizedBox(
-          width: 88,
+          width: 108,
           child: splitMethod == 'equal'
-              ? Text(
-                  split.amountCtrl.text.isEmpty
-                      ? '0.00'
-                      : split.amountCtrl.text,
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: split.included
-                          ? AppColors.textPrimary
-                          : AppColors.textHint),
-                )
-              : _InlineField(
-                  controller: split.amountCtrl,
-                  hint: '0.00',
-                  textAlign: TextAlign.right,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '$currency ${split.amountCtrl.text.isEmpty ? "0.00" : split.amountCtrl.text}',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: split.included
+                              ? AppColors.textPrimary
+                              : AppColors.textHint),
+                    ),
+                    if (baseCurrency != null && exchangeRate != 1.0)
+                      Text(
+                        '≈ $baseCurrency ${((double.tryParse(split.amountCtrl.text) ?? 0) * exchangeRate).toStringAsFixed(2)}',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                            fontSize: 10,
+                            color: split.included
+                                ? AppColors.textSecondary
+                                : AppColors.textHint),
+                      ),
                   ],
-                  onChanged: (_) => onAmountChanged(),
-                  enabled: split.included,
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    _InlineField(
+                      controller: split.amountCtrl,
+                      hint: '0.00',
+                      textAlign: TextAlign.right,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
+                      ],
+                      onChanged: (_) => onAmountChanged(),
+                      enabled: split.included,
+                    ),
+                    if (baseCurrency != null && exchangeRate != 1.0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          '≈ $baseCurrency ${((double.tryParse(split.amountCtrl.text) ?? 0) * exchangeRate).toStringAsFixed(2)}',
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                              fontSize: 10,
+                              color: split.included
+                                  ? AppColors.textSecondary
+                                  : AppColors.textHint),
+                        ),
+                      ),
+                  ],
                 ),
         ),
       ]),
@@ -2303,6 +2550,171 @@ class _ColHeader extends StatelessWidget {
             color: AppColors.textHint,
             letterSpacing: 0.2),
       );
+}
+
+// ── Tax Relief Category Picker ────────────────────────────────────────────────
+
+class _TaxReliefDropdown extends StatelessWidget {
+  final String? selectedCode;
+  final ValueChanged<String?> onChanged;
+
+  const _TaxReliefDropdown({
+    required this.selectedCode,
+    required this.onChanged,
+  });
+
+  String? _labelForCode(String? code) {
+    if (code == null) return null;
+    try {
+      return _kTaxReliefEntries
+          .firstWhere((e) => e.code == code && !e.isHeader)
+          .label
+          .trim();
+    } catch (_) {
+      return code;
+    }
+  }
+
+  // Sentinel string used for the "None / Not Applicable" item.
+  // Avoids multiple null-valued items in the list (Flutter asserts exactly 1
+  // item matches widget.value).
+  static const String _kNoneCode = '__none__';
+
+  // Background colours used inside the open dropdown menu.
+  static const Color _kHeaderBg = Color(0xFFF0F0EE); // muted warm grey
+  static const Color _kLeafBg   = Colors.white;       // clean white for leaves
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveValue = selectedCode ?? _kNoneCode;
+
+    // ── Menu items ──────────────────────────────────────────────────────────
+    // Layout: 1 sentinel  +  one item per _kTaxReliefEntries entry.
+    // selectedItemBuilder MUST have the same length — both are built off the
+    // same source list, so they stay in sync automatically.
+    final List<DropdownMenuItem<String>> menuItems = [
+      // None / Not Applicable sentinel — same appearance as selectable leaves
+      DropdownMenuItem<String>(
+        value: _kNoneCode,
+        child: Container(
+          color: _kLeafBg,
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          alignment: Alignment.centerLeft,
+          child: const Text(
+            'None / Not Applicable',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w400,
+              color: AppColors.textPrimary,
+            ),
+          ),
+        ),
+      ),
+      // Relief categories
+      ..._kTaxReliefEntries.map((e) {
+        if (e.isHeader) {
+          // Section header: distinct background, smaller caps-style label,
+          // not tappable.
+          return DropdownMenuItem<String>(
+            value: 'header_${e.code}',
+            enabled: false,
+            child: Container(
+              color: _kHeaderBg,
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(
+                e.label,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textSecondary,
+                  letterSpacing: 0.5,
+                ),
+              ),
+            ),
+          );
+        }
+        // Selectable leaf: white bg, uniform weight & colour.
+        return DropdownMenuItem<String>(
+          value: e.code,
+          child: Container(
+            color: _kLeafBg,
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            alignment: Alignment.centerLeft,
+            child: Text(
+              e.label,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w400,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ),
+        );
+      }),
+    ];
+
+    // ── Selected-item labels (shown in the closed button) ───────────────────
+    // One widget per menuItems entry; centred inside the button.
+    final List<Widget> selectedLabels = [
+      // Sentinel label — matches leaf closed-button style
+      const Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          'None / Not Applicable',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: AppColors.textPrimary,
+          ),
+        ),
+      ),
+      // One label per _kTaxReliefEntries entry
+      ..._kTaxReliefEntries.map((e) => Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              e.isHeader ? e.label : (_labelForCode(e.code) ?? e.label.trim()),
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          )),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: effectiveValue,
+          isExpanded: true,
+          dropdownColor: _kLeafBg,
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+            color: AppColors.textPrimary,
+          ),
+          icon: const Icon(
+            Icons.keyboard_arrow_down_rounded,
+            size: 18,
+            color: AppColors.textSecondary,
+          ),
+          selectedItemBuilder: (_) => selectedLabels,
+          items: menuItems,
+          onChanged: (v) => onChanged(v == _kNoneCode ? null : v),
+        ),
+      ),
+    );
+  }
 }
 
 // ── Master Input Boxes With Embedded Validation Visual Helpers ────────────────

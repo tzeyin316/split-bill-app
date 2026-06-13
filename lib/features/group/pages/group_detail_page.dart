@@ -10,14 +10,12 @@ import 'add_payment_sheet.dart';
 class GroupDetailPage extends StatefulWidget {
   final String groupId;
   final String groupName;
-  final String groupEmoji;
   final String baseCurrency;
 
   const GroupDetailPage({
     super.key,
     required this.groupId,
     required this.groupName,
-    required this.groupEmoji,
     required this.baseCurrency,
   });
 
@@ -89,7 +87,6 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                   key: _activityKey,
                   groupId: widget.groupId,
                   groupName: widget.groupName,
-                  groupEmoji: widget.groupEmoji,
                   baseCurrency: widget.baseCurrency,
                   bottomPadding: 96,
                 ),
@@ -135,8 +132,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                 child: const SizedBox(
                   width: 52,
                   height: 52,
-                  child: Icon(Icons.add_rounded,
-                      color: Colors.white, size: 26),
+                  child: Icon(Icons.add_rounded, color: Colors.white, size: 26),
                 ),
               ),
             ),
@@ -197,9 +193,7 @@ class _FloatingNav extends StatelessWidget {
                     tabs[i],
                     style: TextStyle(
                       fontSize: 10,
-                      fontWeight: selected
-                          ? FontWeight.w600
-                          : FontWeight.w400,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                       color: selected ? AppColors.primary : Colors.white38,
                     ),
                   ),

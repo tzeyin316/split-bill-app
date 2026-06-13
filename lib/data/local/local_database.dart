@@ -96,7 +96,7 @@ class LocalDatabase {
         total_amount        REAL NOT NULL,
         currency            TEXT NOT NULL
                             CHECK ($_kCurrencyCheck),
-        converted_amount    REAL,
+        converted_amount    REAL NOT NULL,
         split_method        TEXT NOT NULL DEFAULT 'equal'
                             CHECK (split_method IN ('equal', 'amount', 'item')),
         paid_by             TEXT REFERENCES member(member_id) ON DELETE RESTRICT,
@@ -115,6 +115,7 @@ class LocalDatabase {
         tax_name   TEXT NOT NULL,
         tax_rate   REAL NOT NULL,
         tax_amount REAL NOT NULL,
+        converted_tax_amt    REAL NOT NULL,
         synced_db  INTEGER NOT NULL DEFAULT 0
       )
     ''');
@@ -127,6 +128,7 @@ class LocalDatabase {
         debtor_id   TEXT NOT NULL REFERENCES member(member_id) ON DELETE RESTRICT,
         creditor_id TEXT NOT NULL REFERENCES member(member_id) ON DELETE RESTRICT,
         amount_owed REAL NOT NULL,
+        converted_amt_owed    REAL NOT NULL,
         synced_db   INTEGER NOT NULL DEFAULT 0
       )
     ''');
@@ -139,6 +141,7 @@ class LocalDatabase {
         item_name  TEXT NOT NULL,
         quantity   INTEGER NOT NULL DEFAULT 1,
         unit_price REAL NOT NULL,
+        converted_price REAL NOT NULL,
         synced_db  INTEGER NOT NULL DEFAULT 0
       )
     ''');
@@ -381,6 +384,161 @@ class LocalDatabase {
         'synced_db': 1,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  // ── Expense ───────────────────────────────────────────────────────────────
+
+  Future<void> insertExpense({
+    required String expenseId,
+    required String groupId,
+    required String date,
+    String? category,
+    required double totalAmount,
+    required String currency,
+    required double convertedAmount,
+    required String splitMethod,
+    String? paidBy,
+    String? incomeTaxUserId,
+    String? incomeTaxCategory,
+  }) async {
+    final db = await database;
+    await db.insert(
+      'expense',
+      {
+        'expense_id': expenseId,
+        'group_id': groupId,
+        'date': date,
+        'category': category,
+        'total_amount': totalAmount,
+        'currency': currency,
+        'converted_amount': convertedAmount,
+        'split_method': splitMethod,
+        'paid_by': paidBy,
+        'income_tax_user_id': incomeTaxUserId,
+        'income_tax_category': incomeTaxCategory,
+        'synced_db': 0,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+  }
+
+  Future<void> markExpenseSynced(String expenseId) async {
+    final db = await database;
+    await db.update('expense', {'synced_db': 1},
+        where: 'expense_id = ?', whereArgs: [expenseId]);
+  }
+
+  // ── Item ──────────────────────────────────────────────────────────────────
+
+  Future<void> insertItem({
+    required String itemId,
+    required String expenseId,
+    required String itemName,
+    required int quantity,
+    required double unitPrice,
+    required double convertedPrice,
+  }) async {
+    final db = await database;
+    await db.insert(
+      'item',
+      {
+        'item_id': itemId,
+        'expense_id': expenseId,
+        'item_name': itemName,
+        'quantity': quantity,
+        'unit_price': unitPrice,
+        'converted_price': convertedPrice,
+        'synced_db': 0,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+  }
+
+  // ── Tax ───────────────────────────────────────────────────────────────────
+
+  Future<void> insertTax({
+    required String taxId,
+    required String expenseId,
+    required String taxName,
+    required double taxRate,
+    required double taxAmount,
+    required double convertedTaxAmt,
+  }) async {
+    final db = await database;
+    await db.insert(
+      'tax',
+      {
+        'tax_id': taxId,
+        'expense_id': expenseId,
+        'tax_name': taxName,
+        'tax_rate': taxRate,
+        'tax_amount': taxAmount,
+        'converted_tax_amt': convertedTaxAmt,
+        'synced_db': 0,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+  }
+
+  // ── Split ─────────────────────────────────────────────────────────────────
+
+  Future<void> insertSplit({
+    required String splitId,
+    required String expenseId,
+    required String debtorId,
+    required String creditorId,
+    required double amountOwed,
+    required double convertedAmtOwed,
+  }) async {
+    final db = await database;
+    await db.insert(
+      'split',
+      {
+        'split_id': splitId,
+        'expense_id': expenseId,
+        'debtor_id': debtorId,
+        'creditor_id': creditorId,
+        'amount_owed': amountOwed,
+        'converted_amt_owed': convertedAmtOwed,
+        'synced_db': 0,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+  }
+
+  // ── Receipt ───────────────────────────────────────────────────────────────
+
+  Future<void> insertReceipt({
+    required String receiptId,
+    required String expenseId,
+    String? localPath,
+    String? onlinePath,
+  }) async {
+    final db = await database;
+    await db.insert(
+      'receipt',
+      {
+        'receipt_id': receiptId,
+        'expense_id': expenseId,
+        'local_path': localPath,
+        'online_path': onlinePath,
+        'synced_db': onlinePath != null ? 1 : 0,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+  }
+
+  Future<void> updateReceiptOnlinePath({
+    required String receiptId,
+    required String onlinePath,
+  }) async {
+    final db = await database;
+    await db.update(
+      'receipt',
+      {'online_path': onlinePath, 'synced_db': 1},
+      where: 'receipt_id = ?',
+      whereArgs: [receiptId],
     );
   }
 

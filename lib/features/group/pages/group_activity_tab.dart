@@ -5,7 +5,6 @@ import '../../../core/theme/app_theme.dart';
 class GroupActivityTab extends StatefulWidget {
   final String groupId;
   final String groupName;
-  final String groupEmoji;
   final String baseCurrency;
   final double bottomPadding;
 
@@ -13,7 +12,6 @@ class GroupActivityTab extends StatefulWidget {
     super.key,
     required this.groupId,
     required this.groupName,
-    required this.groupEmoji,
     required this.baseCurrency,
     required this.bottomPadding,
   });
@@ -43,7 +41,10 @@ class GroupActivityTabState extends State<GroupActivityTab> {
   Future<void> reload() => _load();
 
   Future<void> _load() async {
-    setState(() { _loading = true; _error = null; });
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       // ── Fetch member map for this group ──────────────────────────────
       final membersRaw = await _client
@@ -62,14 +63,16 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       // ── Fetch expenses ────────────────────────────────────────────────
       final expensesRaw = await _client
           .from('expense')
-          .select('expense_id, date, category, total_amount, converted_amount, currency, paid_by, split_method')
+          .select(
+              'expense_id, date, category, total_amount, converted_amount, currency, paid_by, split_method')
           .eq('group_id', widget.groupId)
           .order('date', ascending: false);
 
       // ── Fetch payments ────────────────────────────────────────────────
       final paymentsRaw = await _client
           .from('payment')
-          .select('payment_id, payment_date, description, amount, currency, from_user_id, to_user_id')
+          .select(
+              'payment_id, payment_date, description, amount, currency, from_user_id, to_user_id')
           .eq('group_id', widget.groupId)
           .order('payment_date', ascending: false);
 
@@ -94,8 +97,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
         final amount = (p['amount'] as num).toDouble();
         items.add(_FeedItem.payment(
           id: p['payment_id'] as String,
-          date: DateTime.tryParse(
-                  p['payment_date'] as String? ?? '') ??
+          date: DateTime.tryParse(p['payment_date'] as String? ?? '') ??
               DateTime.now(),
           description: p['description'] as String? ?? 'Payment',
           amount: amount,
@@ -112,8 +114,8 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       double groupTotal = 0;
       double myTotal = 0;
       for (final e in expensesRaw) {
-        final amt = ((e['converted_amount'] ?? e['total_amount']) as num)
-            .toDouble();
+        final amt =
+            ((e['converted_amount'] ?? e['total_amount']) as num).toDouble();
         groupTotal += amt;
         if ((e['paid_by'] as String?) == myMemberId) myTotal += amt;
       }
@@ -127,7 +129,11 @@ class GroupActivityTabState extends State<GroupActivityTab> {
         });
       }
     } catch (e) {
-      if (mounted) setState(() { _error = 'Could not load activity.'; _loading = false; });
+      if (mounted)
+        setState(() {
+          _error = 'Could not load activity.';
+          _loading = false;
+        });
     }
   }
 
@@ -151,8 +157,6 @@ class GroupActivityTabState extends State<GroupActivityTab> {
             ),
             title: Row(
               children: [
-                Text(widget.groupEmoji,
-                    style: const TextStyle(fontSize: 20)),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
@@ -255,8 +259,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
                         width: 56,
                         height: 56,
                         decoration: BoxDecoration(
-                          color:
-                              AppColors.primary.withValues(alpha: 0.08),
+                          color: AppColors.primary.withValues(alpha: 0.08),
                           shape: BoxShape.circle,
                         ),
                         child: const Icon(Icons.receipt_long_rounded,
@@ -272,30 +275,28 @@ class GroupActivityTabState extends State<GroupActivityTab> {
                       const Text('Add an expense or payment to get started.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                              fontSize: 13,
-                              color: AppColors.textSecondary)),
+                              fontSize: 13, color: AppColors.textSecondary)),
                     ],
                   ),
                 ),
               )
             else
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                    20, 0, 20, widget.bottomPadding + 16),
+                padding:
+                    EdgeInsets.fromLTRB(20, 0, 20, widget.bottomPadding + 16),
                 sliver: SliverList(
                   delegate: SliverChildBuilderDelegate(
                     (_, i) {
                       final item = _feed[i];
-                      final showDateHeader = i == 0 ||
-                          !_sameDay(_feed[i - 1].date, item.date);
+                      final showDateHeader =
+                          i == 0 || !_sameDay(_feed[i - 1].date, item.date);
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           if (showDateHeader) ...[
                             if (i != 0) const SizedBox(height: 16),
                             Padding(
-                              padding:
-                                  const EdgeInsets.only(bottom: 8),
+                              padding: const EdgeInsets.only(bottom: 8),
                               child: Text(
                                 _formatDateHeader(item.date),
                                 style: const TextStyle(
@@ -337,8 +338,18 @@ class GroupActivityTabState extends State<GroupActivityTab> {
 }
 
 const _kMonths = [
-  'Jan','Feb','Mar','Apr','May','Jun',
-  'Jul','Aug','Sep','Oct','Nov','Dec'
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec'
 ];
 
 // ── Data model ────────────────────────────────────────────────────────────────
@@ -514,8 +525,8 @@ class _ExpenseCard extends StatelessWidget {
               if (showConverted)
                 Text(
                   '${item.rawCurrency} ${item.rawAmount.toStringAsFixed(2)}',
-                  style: const TextStyle(
-                      fontSize: 11, color: AppColors.textHint),
+                  style:
+                      const TextStyle(fontSize: 11, color: AppColors.textHint),
                 ),
             ],
           ),
@@ -604,8 +615,7 @@ class _PaymentCard extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(item.description,
                         style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.textSecondary)),
+                            fontSize: 12, color: AppColors.textSecondary)),
                   ),
               ],
             ),
