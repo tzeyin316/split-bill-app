@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../data/local/local_database.dart'; // Adjust this path to where your file actually is
+import '../../../data/services/currency_api.dart'; // Adjust this path to where your file actually is
 import '../../../core/theme/app_theme.dart';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -129,6 +130,11 @@ const _kMonths = [
   'Dec',
 ];
 
+// Rounds a monetary value to 2 decimal places (used for amounts/converted
+// amounts persisted to Supabase). Exchange rates are NOT passed through this
+// — they keep their full (4 decimal place) precision.
+double _round2(double value) => double.parse(value.toStringAsFixed(2));
+
 // ── Data Models ────────────────────────────────────────────────────────────────
 
 class _ItemRow {
@@ -239,7 +245,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
   DateTime _date = DateTime.now();
   String _category = 'Food & Beverages';
   String _currency = 'MYR';
-  final _exchangeRateCtrl = TextEditingController(text: '1.00');
+  final _exchangeRateCtrl = TextEditingController();
 
   bool _useTotal = false;
   final _totalAmountCtrl =
@@ -269,6 +275,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
   // ── Misc ───────────────────────────────────────────────────────────────────
   bool _saving = false;
   String? _generalError;
+  bool _fetchingRate = false;
 
   // ── Derived Parameters ─────────────────────────────────────────────────────
 
@@ -583,10 +590,10 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     });
     try {
       final expenseId = _uuid.v4();
-      final exchangeRate = _exchangeRate;
-      final totalAmount = _grandTotal;
+      final exchangeRate = _exchangeRate; // kept at full (4dp) precision
+      final totalAmount = _round2(_grandTotal);
       final convertedAmount =
-          _isSameCurrency ? totalAmount : totalAmount * exchangeRate;
+          _isSameCurrency ? totalAmount : _round2(_grandTotal * exchangeRate);
 
       // ── Supabase: expense ────────────────────────────────────────────────
       await _client.from('expense').insert({
@@ -610,9 +617,10 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
       // ── Items ────────────────────────────────────────────────────────────
       if (!_useTotal) {
         for (final item in _items) {
-          final unitPrice = double.tryParse(item.priceCtrl.text) ?? 0.0;
+          final unitPrice =
+              _round2(double.tryParse(item.priceCtrl.text) ?? 0.0);
           final convertedPrice =
-              _isSameCurrency ? unitPrice : unitPrice * exchangeRate;
+              _isSameCurrency ? unitPrice : _round2(unitPrice * exchangeRate);
 
           await _client.from('item').insert({
             'item_id': item.id,
@@ -629,9 +637,9 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
       for (final tax in _taxes) {
         final taxId = _uuid.v4();
         final rate = double.tryParse(tax.rateCtrl.text) ?? 0.0;
-        final taxAmount = _itemsSubtotal * rate / 100;
+        final taxAmount = _round2(_itemsSubtotal * rate / 100);
         final convertedTaxAmt =
-            _isSameCurrency ? taxAmount : taxAmount * exchangeRate;
+            _isSameCurrency ? taxAmount : _round2(taxAmount * exchangeRate);
 
         await _client.from('tax').insert({
           'tax_id': taxId,
@@ -648,9 +656,11 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         if (_splitMethod == 'equal' || _splitMethod == 'amount') {
           if (split.included) {
             final splitId = _uuid.v4();
-            final amountOwed = double.tryParse(split.amountCtrl.text) ?? 0.0;
-            final convertedAmtOwed =
-                _isSameCurrency ? amountOwed : amountOwed * exchangeRate;
+            final amountOwed =
+                _round2(double.tryParse(split.amountCtrl.text) ?? 0.0);
+            final convertedAmtOwed = _isSameCurrency
+                ? amountOwed
+                : _round2(amountOwed * exchangeRate);
 
             await _client.from('split').insert({
               'split_id': splitId,
@@ -663,12 +673,12 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           }
         } else if (_splitMethod == 'item' && !_useTotal) {
           final dynamicShareAmount =
-              double.tryParse(split.amountCtrl.text) ?? 0.0;
+              _round2(double.tryParse(split.amountCtrl.text) ?? 0.0);
           if (dynamicShareAmount > 0) {
             final splitId = _uuid.v4();
             final convertedAmtOwed = _isSameCurrency
                 ? dynamicShareAmount
-                : dynamicShareAmount * exchangeRate;
+                : _round2(dynamicShareAmount * exchangeRate);
 
             await _client.from('split').insert({
               'split_id': splitId,
@@ -741,6 +751,60 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
       ),
     );
     if (picked != null) setState(() => _date = picked);
+  }
+
+  // ── BNM Exchange Rate Fetch ─────────────────────────────────────────────────
+
+  Future<void> _fetchExchangeRateFromBnm() async {
+    if (_isSameCurrency || _fetchingRate) return;
+
+    setState(() => _fetchingRate = true);
+
+    try {
+      double rate;
+      if (widget.baseCurrency == 'MYR') {
+        // Simple path: fetch selected currency → MYR directly.
+        rate = await CurrencyApi.fetchMiddleRate(
+          currencyCode: _currency,
+          date: _date,
+        );
+      } else {
+        // Cross-rate path: fetch both legs via MYR then divide.
+        // e.g. USD→SGD: (1 USD in MYR) ÷ (1 SGD in MYR)
+        rate = await CurrencyApi.fetchCrossRate(
+          fromCurrency: _currency,
+          toCurrency: widget.baseCurrency,
+          date: _date,
+        );
+      }
+
+      if (mounted) {
+        setState(() {
+          _exchangeRateCtrl.text = rate.toStringAsFixed(4);
+        });
+        _recalcSplits();
+      }
+    } on CurrencyApiException catch (e) {
+      _showRateFetchMessage(e.message);
+    } catch (e) {
+      _showRateFetchMessage(
+          'Something went wrong fetching the rate. Please try again.');
+    } finally {
+      if (mounted) setState(() => _fetchingRate = false);
+    }
+  }
+
+  void _showRateFetchMessage(String message) {
+    // Full technical detail (raw BNM payload, status code, etc.) goes to the
+    // console/logcat — the SnackBar may truncate long messages visually.
+    debugPrint('[BNM exchange rate] $message');
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        duration: const Duration(seconds: 6),
+      ),
+    );
   }
 
   Future<void> _pickReceipt() async {
@@ -931,43 +995,82 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             ),
           ]),
         ),
-        _FieldLabel('Currency & Rate'),
+        _FieldLabel(
+          'Currency & Rate',
+          hint: _isSameCurrency
+              ? null
+              : '(1 $_currency = ? ${widget.baseCurrency})',
+        ),
         _Pad(
-          child: Row(children: [
-            SizedBox(
-              width: 88,
-              child: _Dropdown<String>(
-                value: _currency,
-                items: _kCurrencies,
-                labelOf: (v) => v,
-                onChanged: (v) {
-                  setState(() {
-                    _currency = v!;
-                    if (_isSameCurrency) {
-                      _exchangeRateCtrl.text = '';
-                    } else {
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 88,
+                child: _Dropdown<String>(
+                  value: _currency,
+                  items: _kCurrencies,
+                  labelOf: (v) => v,
+                  onChanged: (v) {
+                    setState(() {
+                      _currency = v!;
                       _exchangeRateCtrl.clear();
-                    }
-                  });
-                },
+                    });
+                    _recalcSplits();
+                  },
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _Field(
-                controller: _exchangeRateCtrl,
-                hint: _isSameCurrency ? '1.00' : 'Enter rate',
-                prefix: '1 $_currency = ',
-                enabled: !_isSameCurrency,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
-                ],
-                onChanged: (_) => setState(() {}),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _Field(
+                  controller: _exchangeRateCtrl,
+                  hint: _isSameCurrency ? '1.0000' : 'e.g. 4.06',
+                  enabled: !_isSameCurrency,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
+                  ],
+                  onChanged: (_) {
+                    setState(() {});
+                    _recalcSplits();
+                  },
+                ),
               ),
-            ),
-          ]),
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: (_isSameCurrency || _fetchingRate)
+                    ? null
+                    : _fetchExchangeRateFromBnm,
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: _isSameCurrency
+                        ? AppColors.surfaceVariant
+                        : AppColors.charcoal,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: _fetchingRate
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                              strokeWidth: 2, color: Colors.white),
+                        )
+                      : Icon(
+                          Icons.sync_rounded,
+                          size: 20,
+                          color: _isSameCurrency
+                              ? AppColors.textHint
+                              : Colors.white,
+                        ),
+                ),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 14),
         const _SectionDivider(),
@@ -2412,18 +2515,33 @@ class _ReceiptPicker extends StatelessWidget {
 
 class _FieldLabel extends StatelessWidget {
   final String text;
-  const _FieldLabel(this.text);
+  final String? hint;
+  const _FieldLabel(this.text, {this.hint});
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 5),
-        child: Text(
-          text,
-          style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textSecondary,
-              letterSpacing: 0.4),
+        child: Row(
+          children: [
+            Text(
+              text,
+              style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textSecondary,
+                  letterSpacing: 0.4),
+            ),
+            if (hint != null) ...[
+              const SizedBox(width: 5),
+              Text(
+                hint!,
+                style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w400,
+                    color: AppColors.textSecondary),
+              ),
+            ],
+          ],
         ),
       );
 }
