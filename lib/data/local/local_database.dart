@@ -99,8 +99,8 @@ class LocalDatabase {
         converted_amount    REAL NOT NULL,
         split_method        TEXT NOT NULL DEFAULT 'equal'
                             CHECK (split_method IN ('equal', 'amount', 'item')),
-        paid_by             TEXT REFERENCES member(member_id) ON DELETE RESTRICT,
-        income_tax_user_id  TEXT REFERENCES profile(user_id) ON DELETE SET NULL,
+        paid_by               TEXT REFERENCES member(member_id) ON DELETE RESTRICT,
+        income_tax_member_id  TEXT REFERENCES member(member_id) ON DELETE SET NULL,
         income_tax_category TEXT DEFAULT NULL,
         created_at          TEXT NOT NULL DEFAULT (datetime('now')),
         synced_db           INTEGER NOT NULL DEFAULT 0
@@ -163,8 +163,8 @@ class LocalDatabase {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS payment (
         payment_id   TEXT PRIMARY KEY,
-        from_user_id TEXT NOT NULL REFERENCES member(member_id) ON DELETE RESTRICT,
-        to_user_id   TEXT NOT NULL REFERENCES member(member_id) ON DELETE RESTRICT,
+        from_member_id TEXT NOT NULL REFERENCES member(member_id) ON DELETE RESTRICT,
+        to_member_id   TEXT NOT NULL REFERENCES member(member_id) ON DELETE RESTRICT,
         group_id     TEXT NOT NULL REFERENCES "group"(group_id) ON DELETE CASCADE,
         description  TEXT,
         ori_amount       REAL NOT NULL,
@@ -174,7 +174,7 @@ class LocalDatabase {
         exchange_rate REAL NOT NULL DEFAULT 1.0,
         payment_date TEXT NOT NULL DEFAULT (datetime('now')),
         synced_db    INTEGER NOT NULL DEFAULT 0,
-        CHECK (from_user_id != to_user_id)
+        CHECK (from_member_id != to_member_id)
       )
     ''');
   }
@@ -399,7 +399,7 @@ class LocalDatabase {
     required double convertedAmount,
     required String splitMethod,
     String? paidBy,
-    String? incomeTaxUserId,
+    String? incomeTaxMemberId,
     String? incomeTaxCategory,
   }) async {
     final db = await database;
@@ -415,7 +415,7 @@ class LocalDatabase {
         'converted_amount': convertedAmount,
         'split_method': splitMethod,
         'paid_by': paidBy,
-        'income_tax_user_id': incomeTaxUserId,
+        'income_tax_member_id': incomeTaxMemberId,
         'income_tax_category': incomeTaxCategory,
         'synced_db': 0,
       },

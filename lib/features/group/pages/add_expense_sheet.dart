@@ -345,7 +345,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         setState(() {
           _members = list;
           _paidByMemberId = (myMemberId ??
-              (list.isNotEmpty ? list[0]['member_id'] as String : null))
+                  (list.isNotEmpty ? list[0]['member_id'] as String : null))
               ?.replaceAll(' ', '');
           _incomeTaxMemberId = _paidByMemberId;
           _splits = splits;
@@ -588,32 +588,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
       final convertedAmount =
           _isSameCurrency ? totalAmount : totalAmount * exchangeRate;
 
-      String? incomeTaxUserId;
-      if (_incomeTaxMemberId != null) {
-        final m = _members.firstWhere(
-          (m) => m['member_id'] == _incomeTaxMemberId,
-          orElse: () => {},
-        );
-        incomeTaxUserId = m['user_id'] as String?;
-      }
-
-      final localDb = LocalDatabase.instance;
-
-      // ── Local DB: expense ────────────────────────────────────────────────
-      await localDb.insertExpense(
-        expenseId: expenseId,
-        groupId: widget.groupId,
-        date: _date.toIso8601String(),
-        category: _category,
-        totalAmount: totalAmount,
-        currency: _currency,
-        convertedAmount: convertedAmount,
-        splitMethod: _splitMethod,
-        paidBy: _paidByMemberId,
-        incomeTaxUserId: incomeTaxUserId,
-        incomeTaxCategory: _incomeTaxCategory,
-      );
-
       // ── Supabase: expense ────────────────────────────────────────────────
       await _client.from('expense').insert({
         'expense_id': expenseId,
@@ -629,7 +603,8 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         'paid_by': _paidByMemberId,
         if (_incomeTaxCategory != null)
           'income_tax_category': _incomeTaxCategory,
-        if (incomeTaxUserId != null) 'income_tax_user_id': incomeTaxUserId,
+        if (_incomeTaxMemberId != null)
+          'income_tax_member_id': _incomeTaxMemberId,
       });
 
       // ── Items ────────────────────────────────────────────────────────────
@@ -639,20 +614,11 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           final convertedPrice =
               _isSameCurrency ? unitPrice : unitPrice * exchangeRate;
 
-          await localDb.insertItem(
-            itemId: item.id,
-            expenseId: expenseId,
-            itemName: item.nameCtrl.text.trim(),
-            quantity: (double.tryParse(item.qtyCtrl.text) ?? 0.0).toInt(),
-            unitPrice: unitPrice,
-            convertedPrice: convertedPrice,
-          );
-
           await _client.from('item').insert({
             'item_id': item.id,
             'expense_id': expenseId,
             'item_name': item.nameCtrl.text.trim(),
-            'quantity': double.tryParse(item.qtyCtrl.text) ?? 0.0,
+            'quantity': (double.tryParse(item.qtyCtrl.text) ?? 0.0).toInt(),
             'unit_price': unitPrice,
             'converted_price': convertedPrice,
           });
@@ -666,15 +632,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         final taxAmount = _itemsSubtotal * rate / 100;
         final convertedTaxAmt =
             _isSameCurrency ? taxAmount : taxAmount * exchangeRate;
-
-        await localDb.insertTax(
-          taxId: taxId,
-          expenseId: expenseId,
-          taxName: tax.nameCtrl.text.trim(),
-          taxRate: rate,
-          taxAmount: taxAmount,
-          convertedTaxAmt: convertedTaxAmt,
-        );
 
         await _client.from('tax').insert({
           'tax_id': taxId,
@@ -695,15 +652,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             final convertedAmtOwed =
                 _isSameCurrency ? amountOwed : amountOwed * exchangeRate;
 
-            await localDb.insertSplit(
-              splitId: splitId,
-              expenseId: expenseId,
-              debtorId: split.memberId,
-              creditorId: _paidByMemberId!,
-              amountOwed: amountOwed,
-              convertedAmtOwed: convertedAmtOwed,
-            );
-
             await _client.from('split').insert({
               'split_id': splitId,
               'expense_id': expenseId,
@@ -721,15 +669,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             final convertedAmtOwed = _isSameCurrency
                 ? dynamicShareAmount
                 : dynamicShareAmount * exchangeRate;
-
-            await localDb.insertSplit(
-              splitId: splitId,
-              expenseId: expenseId,
-              debtorId: split.memberId,
-              creditorId: _paidByMemberId!,
-              amountOwed: dynamicShareAmount,
-              convertedAmtOwed: convertedAmtOwed,
-            );
 
             await _client.from('split').insert({
               'split_id': splitId,
@@ -763,13 +702,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         } catch (_) {
           // Upload failed — still save locally, online_path stays null
         }
-
-        await localDb.insertReceipt(
-          receiptId: receiptId,
-          expenseId: expenseId,
-          localPath: _receiptLocalPath,
-          onlinePath: onlinePath,
-        );
 
         await _client.from('receipt').insert({
           'receipt_id': receiptId,
@@ -1536,7 +1468,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             onChanged: (code) => setState(() {
               _incomeTaxCategory = code;
               // When category is cleared back to None, also wipe the claimant
-              // so income_tax_user_id stays NULL in both local DB and Supabase.
+              // so income_tax_member_id stays NULL in Supabase.
               if (code == null) _incomeTaxMemberId = null;
             }),
           ),
@@ -1550,17 +1482,20 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
               child: _members.isEmpty
                   ? _Tile(
                       child: Text('No members in this group.',
-                          style:
-                              TextStyle(fontSize: 13, color: AppColors.textHint)),
+                          style: TextStyle(
+                              fontSize: 13, color: AppColors.textHint)),
                     )
                   : _Dropdown<String>(
                       value: taxCategoryChosen ? _incomeTaxMemberId : null,
                       hint: taxCategoryChosen
                           ? 'Select Member (Optional)'
                           : 'Select a category first',
-                      items: _members.map((m) => m['member_id'] as String).toList(),
+                      items: _members
+                          .map((m) => m['member_id'] as String)
+                          .toList(),
                       labelOf: (v) {
-                        final m = _members.firstWhere((m) => m['member_id'] == v,
+                        final m = _members.firstWhere(
+                            (m) => m['member_id'] == v,
                             orElse: () => {'display_name': v});
                         return m['display_name'] as String? ?? v;
                       },
@@ -2582,7 +2517,7 @@ class _TaxReliefDropdown extends StatelessWidget {
 
   // Background colours used inside the open dropdown menu.
   static const Color _kHeaderBg = Color(0xFFF0F0EE); // muted warm grey
-  static const Color _kLeafBg   = Colors.white;       // clean white for leaves
+  static const Color _kLeafBg = Colors.white; // clean white for leaves
 
   @override
   Widget build(BuildContext context) {

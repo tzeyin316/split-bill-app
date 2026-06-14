@@ -217,8 +217,8 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
 
       await _client.from('payment').insert({
         'payment_id': _uuid.v4(),
-        'from_user_id': _fromMemberId,
-        'to_user_id': _toMemberId,
+        'from_member_id': _fromMemberId,
+        'to_member_id': _toMemberId,
         'group_id': widget.groupId,
         'description':
             _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
