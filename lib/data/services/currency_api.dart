@@ -65,7 +65,7 @@ class CurrencyApi {
       // BNM returns 404 when no rate exists for that currency/date combination.
       throw const CurrencyApiException(
           'No exchange rate available for the selected currency and date. '
-          'Try a different date or check that the currency is supported.');
+          'Please enter the rate manually.');
     }
 
     if (response.statusCode != 200) {

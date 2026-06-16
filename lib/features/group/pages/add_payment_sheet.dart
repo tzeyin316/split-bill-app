@@ -89,6 +89,7 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
   String? _fromError;
   String? _toError;
   String? _rateError;
+  String? _rateApiError;
   String? _dateError;
   String? _saveError;
 
@@ -151,31 +152,31 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
 
     final amount = _parsedAmount;
     if (amount == null || amount <= 0) {
-      _amountError = 'Enter a valid amount greater than 0.';
+      _amountError = 'Enter a valid amount.';
       ok = false;
     } else {
       _amountError = null;
     }
 
     if (_selectedCurrency == null) {
-      _currencyError = 'Choose the currency used for this payment.';
+      _currencyError = 'Select a currency.';
       ok = false;
     } else {
       _currencyError = null;
     }
 
     if (_fromMemberId == null) {
-      _fromError = 'Select who is making this payment.';
+      _fromError = 'Select the payer.';
       ok = false;
     } else {
       _fromError = null;
     }
 
     if (_toMemberId == null) {
-      _toError = 'Select who is receiving this payment.';
+      _toError = 'Select the receiver.';
       ok = false;
     } else if (_toMemberId == _fromMemberId) {
-      _toError = 'Payer and receiver must be different people.';
+      _toError = 'Payer and receiver must differ.';
       ok = false;
     } else {
       _toError = null;
@@ -184,7 +185,7 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
     if (!_sameCurrency) {
       final rate = _parsedRate;
       if (rate == null || rate <= 0) {
-        _rateError = 'Enter a valid exchange rate (e.g. 4.47).';
+        _rateError = 'Enter a valid rate.';
         ok = false;
       } else {
         _rateError = null;
@@ -194,7 +195,7 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
     }
 
     if (_date == null) {
-      _dateError = 'Pick the date this payment was made.';
+      _dateError = 'Select a date.';
       ok = false;
     } else {
       _dateError = null;
@@ -265,14 +266,11 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
     try {
       double rate;
       if (widget.baseCurrency == 'MYR') {
-        // Simple path: fetch selected currency → MYR directly.
         rate = await CurrencyApi.fetchMiddleRate(
           currencyCode: currency,
           date: date,
         );
       } else {
-        // Cross-rate path: fetch both legs via MYR then divide.
-        // e.g. USD→SGD: (1 USD in MYR) ÷ (1 SGD in MYR)
         rate = await CurrencyApi.fetchCrossRate(
           fromCurrency: currency,
           toCurrency: widget.baseCurrency,
@@ -281,36 +279,21 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
       }
 
       if (mounted) {
-        setState(() => _rateCtrl.text = rate.toStringAsFixed(4));
+        setState(() {
+          _rateCtrl.text = rate.toStringAsFixed(4);
+          _rateApiError = null;
+        });
       }
     } on CurrencyApiException catch (e) {
-      _showRateFetchSnackBar(e.message);
+      if (mounted) setState(() => _rateApiError = e.message);
     } catch (_) {
-      _showRateFetchSnackBar(
-          'Something went wrong fetching the rate. Please try again.');
+      if (mounted) {
+        setState(
+            () => _rateApiError = 'Something went wrong. Please try again.');
+      }
     } finally {
       if (mounted) setState(() => _fetchingRate = false);
     }
-  }
-
-  void _showRateFetchSnackBar(String message) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          message,
-          style: const TextStyle(
-            fontSize: 13,
-            color: Colors.white,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        backgroundColor: Colors.black87,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        duration: const Duration(seconds: 6),
-      ),
-    );
   }
 
   Future<void> _pickDate() async {
@@ -617,6 +600,7 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
                                   _currencyError = null;
                                   _rateCtrl.clear();
                                   _rateError = null;
+                                  _rateApiError = null;
                                 }),
                               ),
                             ),
@@ -645,8 +629,6 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
                                   fontWeight: FontWeight.w400,
                                   color: AppColors.textHint,
                                 ),
-                                errorText: _amountError,
-                                errorStyle: const TextStyle(fontSize: 12),
                                 border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(10),
                                   borderSide:
@@ -687,16 +669,19 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
                         ],
                       ),
                     ),
-                    if (_currencyError != null)
+                    // Errors sit outside the IntrinsicHeight row so they
+                    // never affect its height when triggered after save.
+                    if (_currencyError != null || _amountError != null)
                       Padding(
-                        padding: const EdgeInsets.only(top: 4, left: 4),
-                        child: Text(
-                          _currencyError!,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.error,
-                            fontWeight: FontWeight.w500,
-                          ),
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (_currencyError != null)
+                              _FieldError(_currencyError!),
+                            if (_amountError != null)
+                              _FieldError(_amountError!),
+                          ],
                         ),
                       ),
                   ],
@@ -759,8 +744,6 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
                                     color: AppColors.textHint,
                                     fontSize: 14,
                                   ),
-                                  errorText: _rateError,
-                                  errorStyle: const TextStyle(fontSize: 12),
                                   border: OutlineInputBorder(
                                     borderRadius: BorderRadius.circular(10),
                                     borderSide: const BorderSide(
@@ -794,8 +777,10 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
                                   contentPadding: const EdgeInsets.symmetric(
                                       horizontal: 14, vertical: 12),
                                 ),
-                                onChanged: (_) =>
-                                    setState(() => _rateError = null),
+                                onChanged: (_) => setState(() {
+                                  _rateError = null;
+                                  _rateApiError = null;
+                                }),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -831,6 +816,44 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
                           ],
                         ),
                       ),
+                      // Validation error (save-time, red inline)
+                      if (_rateError != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: _FieldError(_rateError!),
+                        ),
+                      // API error (black bg, white text — always in front)
+                      if (_rateApiError != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: AppColors.charcoal,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Icon(Icons.info_outline_rounded,
+                                    size: 14, color: Colors.white70),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _rateApiError!,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       // Live converted amount preview
                       if (_convertedAmount != null)
                         Padding(

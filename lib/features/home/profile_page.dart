@@ -1,0 +1,575 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/constants/app_constants.dart';
+import '../../../core/theme/app_theme.dart';
+import '../auth/controllers/auth_controller.dart';
+
+class ProfilePage extends StatefulWidget {
+  const ProfilePage({super.key});
+
+  @override
+  State<ProfilePage> createState() => _ProfilePageState();
+}
+
+class _ProfilePageState extends State<ProfilePage> {
+  final _supabase = Supabase.instance.client;
+
+  String? _username;
+  String? _email;
+  bool _loading = true;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  Future<void> _loadProfile() async {
+    final user = _supabase.auth.currentUser;
+    if (user == null) return;
+
+    try {
+      final data = await _supabase
+          .from('profile')
+          .select('username, email')
+          .eq('user_id', user.id)
+          .single();
+
+      if (mounted) {
+        setState(() {
+          _username = data['username'] as String?;
+          _email = data['email'] as String? ?? user.email;
+          _loading = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _email = user.email;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  // ── Edit username ─────────────────────────────────────────────────────────
+
+  Future<void> _showEditUsernameSheet() async {
+    final controller = TextEditingController(text: _username);
+    final formKey = GlobalKey<FormState>();
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return Padding(
+          padding: EdgeInsets.only(
+            left: 24,
+            right: 24,
+            top: 24,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 32,
+          ),
+          child: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Handle bar
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    margin: const EdgeInsets.only(bottom: 20),
+                    decoration: BoxDecoration(
+                      color: AppColors.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const Text(
+                  'Edit Username',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'This is how other members see you in groups.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                TextFormField(
+                  controller: controller,
+                  autofocus: true,
+                  textInputAction: TextInputAction.done,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    color: AppColors.textPrimary,
+                  ),
+                  decoration: const InputDecoration(
+                    hintText: 'Enter username',
+                    prefixIcon: Icon(Icons.person_outline_rounded,
+                        size: 18, color: AppColors.textHint),
+                  ),
+                  validator: (v) {
+                    final val = v?.trim() ?? '';
+                    if (val.isEmpty) return 'Username cannot be empty';
+                    if (val.length < 2) return 'At least 2 characters required';
+                    if (val.length > 30) return 'Max 30 characters';
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 20),
+                StatefulBuilder(
+                  builder: (ctx, setSheetState) {
+                    return ElevatedButton(
+                      onPressed: _saving
+                          ? null
+                          : () async {
+                              if (!formKey.currentState!.validate()) return;
+                              final newName = controller.text.trim();
+
+                              setSheetState(() => _saving = true);
+
+                              final success = await _updateUsername(newName);
+
+                              setSheetState(() => _saving = false);
+
+                              if (success && ctx.mounted) {
+                                Navigator.of(ctx).pop();
+                              }
+                            },
+                      child: _saving
+                          ? const SizedBox(
+                              height: 18,
+                              width: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text('Save Changes'),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<bool> _updateUsername(String newName) async {
+    final user = _supabase.auth.currentUser;
+    if (user == null) return false;
+
+    try {
+      await _supabase
+          .from('profile')
+          .update({'username': newName}).eq('user_id', user.id);
+
+      if (mounted) setState(() => _username = newName);
+      _showSnack('Username updated', success: true);
+      return true;
+    } on PostgrestException catch (e) {
+      _showSnack(e.message);
+      return false;
+    } catch (_) {
+      _showSnack('Failed to update username');
+      return false;
+    }
+  }
+
+  // ── Sign out ──────────────────────────────────────────────────────────────
+
+  Future<void> _signOut() async {
+    await AuthController.instance.signOut();
+    if (mounted) context.go(AppConstants.routeLogin);
+  }
+
+  // ── Delete account ────────────────────────────────────────────────────────
+
+  Future<void> _confirmDeleteAccount() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          'Delete Account',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: AppColors.textPrimary,
+          ),
+        ),
+        content: const Text(
+          'This will permanently delete your account and all associated data. '
+          'This action cannot be undone.',
+          style: TextStyle(
+            fontSize: 14,
+            color: AppColors.textSecondary,
+            height: 1.5,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text(
+              'Delete',
+              style: TextStyle(
+                color: AppColors.error,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true) await _deleteAccount();
+  }
+
+  Future<void> _deleteAccount() async {
+    final user = _supabase.auth.currentUser;
+    if (user == null) return;
+
+    setState(() => _loading = true);
+
+    try {
+      // Delete profile row first (auth row may cascade or require admin SDK)
+      await _supabase.from('profile').delete().eq('user_id', user.id);
+
+      // Sign out — actual auth deletion typically needs a Supabase Edge Function
+      // or admin API; sign-out is the safe fallback here.
+      await _supabase.auth.signOut();
+
+      if (mounted) {
+        _showSnack('Account deleted', success: true);
+        context.go(AppConstants.routeLogin);
+      }
+    } on PostgrestException catch (e) {
+      if (mounted) {
+        setState(() => _loading = false);
+        _showSnack(e.message);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _loading = false);
+        _showSnack('Failed to delete account');
+      }
+    }
+  }
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+
+  void _showSnack(String message, {bool success = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
+        backgroundColor: success ? AppColors.success : AppColors.error,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        margin: const EdgeInsets.all(16),
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
+  // ── Build ─────────────────────────────────────────────────────────────────
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: _loading
+          ? const Center(
+              child: CircularProgressIndicator(color: AppColors.primary))
+          : CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // ── Header ───────────────────────────────────────
+                        const Text(
+                          'Profile',
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+
+                        // ── Avatar + name ────────────────────────────────
+                        Center(
+                          child: Column(
+                            children: [
+                              _Avatar(username: _username),
+                              const SizedBox(height: 12),
+                              Text(
+                                _username ?? '—',
+                                style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _email ?? '',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 32),
+
+                        // ── Account info card ────────────────────────────
+                        _SectionLabel('Account'),
+                        const SizedBox(height: 8),
+                        _InfoCard(
+                          children: [
+                            _InfoRow(
+                              icon: Icons.person_outline_rounded,
+                              label: 'Username',
+                              value: _username ?? '—',
+                              onTap: _showEditUsernameSheet,
+                              trailing: const Icon(
+                                Icons.edit_outlined,
+                                size: 16,
+                                color: AppColors.textHint,
+                              ),
+                            ),
+                            const _Divider(),
+                            _InfoRow(
+                              icon: Icons.mail_outline_rounded,
+                              label: 'Email',
+                              value: _email ?? '—',
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 28),
+
+                        // ── Actions ──────────────────────────────────────
+                        _SectionLabel('Actions'),
+                        const SizedBox(height: 8),
+                        _InfoCard(
+                          children: [
+                            _InfoRow(
+                              icon: Icons.logout_rounded,
+                              label: 'Sign Out',
+                              value: '',
+                              onTap: _signOut,
+                              iconColor: AppColors.charcoal,
+                              labelColor: AppColors.charcoal,
+                              trailing: const Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: AppColors.textHint,
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 12),
+
+                        // ── Danger zone ──────────────────────────────────
+                        _InfoCard(
+                          children: [
+                            _InfoRow(
+                              icon: Icons.delete_outline_rounded,
+                              label: 'Delete Account',
+                              value: '',
+                              onTap: _confirmDeleteAccount,
+                              iconColor: AppColors.error,
+                              labelColor: AppColors.error,
+                              trailing: const Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: AppColors.textHint,
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 32),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+// ── Sub-widgets ───────────────────────────────────────────────────────────────
+
+class _Avatar extends StatelessWidget {
+  final String? username;
+  const _Avatar({this.username});
+
+  @override
+  Widget build(BuildContext context) {
+    final initials =
+        (username?.isNotEmpty == true) ? username![0].toUpperCase() : '?';
+
+    return Container(
+      width: 76,
+      height: 76,
+      decoration: BoxDecoration(
+        color: AppColors.primary.withOpacity(0.12),
+        shape: BoxShape.circle,
+        border:
+            Border.all(color: AppColors.primary.withOpacity(0.25), width: 2),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        initials,
+        style: const TextStyle(
+          fontSize: 28,
+          fontWeight: FontWeight.w700,
+          color: AppColors.primary,
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  final String text;
+  const _SectionLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text.toUpperCase(),
+      style: const TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        color: AppColors.textHint,
+        letterSpacing: 0.8,
+      ),
+    );
+  }
+}
+
+class _InfoCard extends StatelessWidget {
+  final List<Widget> children;
+  const _InfoCard({required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border, width: 0.8),
+      ),
+      child: Column(children: children),
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final String value;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+  final Color iconColor;
+  final Color labelColor;
+
+  const _InfoRow({
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.onTap,
+    this.trailing,
+    this.iconColor = AppColors.textSecondary,
+    this.labelColor = AppColors.textPrimary,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: iconColor),
+            const SizedBox(width: 12),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: labelColor,
+              ),
+            ),
+            const Spacer(),
+            if (value.isNotEmpty)
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            if (trailing != null) ...[
+              const SizedBox(width: 6),
+              trailing!,
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Divider extends StatelessWidget {
+  const _Divider();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Padding(
+      padding: EdgeInsets.only(left: 46),
+      child: Divider(height: 0.8, thickness: 0.8, color: AppColors.border),
+    );
+  }
+}

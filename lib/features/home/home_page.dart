@@ -4,6 +4,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../auth/controllers/auth_controller.dart';
 import '../group/pages/group_list_page.dart';
+import 'profile_page.dart'; // ← new import
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -22,22 +23,17 @@ class _HomePageState extends State<HomePage> {
     Icons.person_rounded,
   ];
 
+  // ProfilePage is now a real widget; no sign-out callback needed here.
   late final List<Widget> _pages = [
     const GroupListPage(),
     const _PlaceholderPage(label: 'Activity'),
-    _ProfilePage(onSignOut: _signOut),
+    const ProfilePage(), // ← replaced _ProfilePage
   ];
-
-  Future<void> _signOut() async {
-    await AuthController.instance.signOut();
-    if (mounted) context.go(AppConstants.routeLogin);
-  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      // No global AppBar — each tab manages its own header
       body: IndexedStack(
         index: _currentIndex,
         children: _pages,
@@ -103,7 +99,7 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-// ── Placeholder tabs ──────────────────────────────────────────────────────────
+// ── Placeholder (Activity tab — unchanged) ────────────────────────────────────
 
 class _PlaceholderPage extends StatelessWidget {
   final String label;
@@ -117,57 +113,6 @@ class _PlaceholderPage extends StatelessWidget {
               fontSize: 16,
               fontWeight: FontWeight.w500,
               color: AppColors.textSecondary)),
-    );
-  }
-}
-
-class _ProfilePage extends StatelessWidget {
-  final VoidCallback onSignOut;
-  const _ProfilePage({required this.onSignOut});
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Profile',
-                style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary)),
-            const Spacer(),
-            GestureDetector(
-              onTap: onSignOut,
-              child: Container(
-                width: double.infinity,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
-                ),
-                alignment: Alignment.center,
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.logout_rounded,
-                        size: 18, color: AppColors.error),
-                    SizedBox(width: 8),
-                    Text('Sign Out',
-                        style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.error)),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

@@ -168,6 +168,8 @@ class _TaxRow {
   final String id;
   final TextEditingController nameCtrl;
   final TextEditingController rateCtrl;
+  String? nameError;
+  String? rateError;
 
   _TaxRow({required this.id})
       : nameCtrl = TextEditingController(),
@@ -532,6 +534,23 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         }
       }
     }
+    // Validate taxes — if any tax has been added, name and rate are required
+    for (final tax in _taxes) {
+      if (tax.nameCtrl.text.trim().isEmpty) {
+        tax.nameError = 'Tax name required';
+        valid = false;
+      } else {
+        tax.nameError = null;
+      }
+      final rateVal = double.tryParse(tax.rateCtrl.text) ?? 0;
+      if (tax.rateCtrl.text.trim().isEmpty || rateVal <= 0) {
+        tax.rateError = 'Rate required';
+        valid = false;
+      } else {
+        tax.rateError = null;
+      }
+    }
+
     setState(() {});
     return valid;
   }
@@ -554,9 +573,11 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           totalAssigned += double.tryParse(s.amountCtrl.text) ?? 0;
         }
       }
-      if ((totalAssigned - _grandTotal).abs() > 0.02) {
-        _generalError =
-            'Assigned sum (${totalAssigned.toStringAsFixed(2)}) mismatch from grand total (${_grandTotal.toStringAsFixed(2)})';
+      final diff = _grandTotal - totalAssigned;
+      if (diff.abs() > 0.02) {
+        _generalError = diff > 0
+            ? '$_currency ${diff.toStringAsFixed(2)} left to assign'
+            : '$_currency ${(-diff).toStringAsFixed(2)} too much assigned';
         valid = false;
       }
     }
@@ -569,9 +590,13 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           inputQtySum +=
               double.tryParse(s.itemAssignments[item.id]?.text ?? '') ?? 0.0;
         }
-        if ((inputQtySum - targetQty).abs() > 0.001) {
-          _itemSumErrors[item.id] =
-              'Sum ($inputQtySum) must match target ($targetQty)';
+        final diff = targetQty - inputQtySum;
+        if (diff.abs() > 0.001) {
+          String fmt(double v) =>
+              v % 1 == 0 ? v.toInt().toString() : v.toStringAsFixed(2);
+          _itemSumErrors[item.id] = diff > 0
+              ? '${fmt(diff)} more to assign'
+              : '${fmt(-diff)} too many assigned';
           valid = false;
         }
       }
@@ -911,7 +936,10 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                       onBack: _goBack,
                       onNext: _goNext,
                       isLast: false,
-                      error: _step == 1 ? _generalError : null,
+                      // For 'amount' split, error is shown inline below the list
+                      error: (_step == 1 && _splitMethod != 'amount')
+                          ? _generalError
+                          : null,
                       onClose: () => Navigator.pop(context),
                       child: _buildStep2(),
                     ),
@@ -1176,7 +1204,9 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
               row: _taxes[i],
               baseAmount: _itemsSubtotal,
               onRemove: () => _removeTax(i),
+              attemptedValidation: _attemptedStep1,
               onChanged: () {
+                if (_attemptedStep1) _validateStep1();
                 setState(() {});
                 _recalcSplits();
               },
@@ -1232,43 +1262,63 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
       children: [
         _FieldLabel('Paid By'),
         _Pad(
-          child: DropdownButtonFormField<String>(
-            value: _paidByMemberId,
-            items: _members.map((m) {
-              return DropdownMenuItem<String>(
-                value: m['member_id'] as String,
-                child: Text(m['display_name'] as String? ?? 'Unknown'),
-              );
-            }).toList(),
-            onChanged: (v) {
-              setState(() => _paidByMemberId = v);
-              if (_incomeTaxMemberId == _paidByMemberId ||
-                  _incomeTaxMemberId == null) {
-                setState(() => _incomeTaxMemberId = v);
-              }
-              if (_attemptedStep2) _validateStep2();
-            },
-            decoration: InputDecoration(
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              filled: true,
-              fillColor: AppColors.surface,
-              errorText: _attemptedStep2 ? _paidByError : null,
-              border: OutlineInputBorder(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.border)),
-              enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.border)),
-              errorBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide:
-                      const BorderSide(color: AppColors.error, width: 1.5)),
-              focusedErrorBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide:
-                      const BorderSide(color: AppColors.error, width: 2.0)),
-            ),
+                  border: Border.all(
+                    color: (_attemptedStep2 && _paidByError != null)
+                        ? AppColors.error
+                        : AppColors.border,
+                    width:
+                        (_attemptedStep2 && _paidByError != null) ? 1.5 : 1.0,
+                  ),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: _paidByMemberId,
+                    isExpanded: true,
+                    dropdownColor: AppColors.surface,
+                    style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textPrimary),
+                    icon: const Icon(Icons.keyboard_arrow_down_rounded,
+                        size: 18, color: AppColors.textSecondary),
+                    items: _members.map((m) {
+                      return DropdownMenuItem<String>(
+                        value: m['member_id'] as String,
+                        child: Text(m['display_name'] as String? ?? 'Unknown',
+                            overflow: TextOverflow.ellipsis),
+                      );
+                    }).toList(),
+                    onChanged: (v) {
+                      setState(() => _paidByMemberId = v);
+                      if (_incomeTaxMemberId == _paidByMemberId ||
+                          _incomeTaxMemberId == null) {
+                        setState(() => _incomeTaxMemberId = v);
+                      }
+                      if (_attemptedStep2) _validateStep2();
+                    },
+                  ),
+                ),
+              ),
+              if (_attemptedStep2 && _paidByError != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6, top: 4),
+                  child: Text(
+                    _paidByError!,
+                    style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.error,
+                        fontWeight: FontWeight.w500),
+                  ),
+                ),
+            ],
           ),
         ),
 
@@ -1351,7 +1401,13 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                       splitMethod: _splitMethod,
                       currency: _currency,
                       onToggle: (val) {
-                        setState(() => _splits[i].included = val);
+                        setState(() {
+                          _splits[i].included = val;
+                          // Clear the manually entered amount when member is deselected
+                          if (!val && _splitMethod == 'amount') {
+                            _splits[i].amountCtrl.text = '';
+                          }
+                        });
                         _recalcSplits();
                       },
                       onAmountChanged: () {
@@ -1367,6 +1423,15 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
               ),
             ),
           ),
+          if (_splitMethod == 'amount' &&
+              _attemptedStep2 &&
+              _generalError != null)
+            _Pad(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: _ErrorBanner(message: _generalError!),
+              ),
+            ),
         ],
         const SizedBox(height: 12),
       ],
@@ -1566,7 +1631,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
       children: [
         _FieldLabel('Income Tax Relief Category'),
         _Pad(
-          child: _TaxReliefDropdown(
+          child: _TaxReliefPickerField(
             selectedCode: _incomeTaxCategory,
             onChanged: (code) => setState(() {
               _incomeTaxCategory = code;
@@ -2054,70 +2119,93 @@ class _TaxRowWidget extends StatelessWidget {
   final double baseAmount;
   final VoidCallback onRemove;
   final VoidCallback onChanged;
+  final bool attemptedValidation;
 
   const _TaxRowWidget({
     required this.row,
     required this.baseAmount,
     required this.onRemove,
     required this.onChanged,
+    this.attemptedValidation = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final rate = double.tryParse(row.rateCtrl.text) ?? 0.0;
     final taxAmt = baseAmount * rate / 100;
+    final hasNameError = attemptedValidation && row.nameError != null;
+    final hasRateError = attemptedValidation && row.rateError != null;
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 2, 16, 2),
-      child: Row(children: [
-        Expanded(
-          flex: 4,
-          child: _InlineField(
-            controller: row.nameCtrl,
-            hint: 'e.g. SST',
-            onChanged: (_) => onChanged(),
-          ),
-        ),
-        const SizedBox(width: 4),
-        Expanded(
-          flex: 2,
-          child: _InlineField(
-            controller: row.rateCtrl,
-            hint: '0',
-            suffix: '%',
-            textAlign: TextAlign.center,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
-            ],
-            onChanged: (_) => onChanged(),
-          ),
-        ),
-        const SizedBox(width: 4),
-        Expanded(
-          flex: 3,
-          child: _InlineField(
-            controller: TextEditingController(
-                text: taxAmt == 0 ? '' : taxAmt.toStringAsFixed(2)),
-            hint: '0.00',
-            textAlign: TextAlign.right,
-            enabled: false,
-          ),
-        ),
-        const SizedBox(width: 4),
-        GestureDetector(
-          onTap: onRemove,
-          child: Container(
-            width: 24,
-            height: 24,
-            decoration: BoxDecoration(
-                color: AppColors.error.withOpacity(0.10),
-                shape: BoxShape.circle),
-            child: const Icon(Icons.remove_rounded,
-                size: 13, color: AppColors.error),
-          ),
-        ),
-      ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Expanded(
+              flex: 4,
+              child: _InlineField(
+                controller: row.nameCtrl,
+                hint: 'e.g. SST',
+                hasError: hasNameError,
+                onChanged: (_) => onChanged(),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              flex: 2,
+              child: _InlineField(
+                controller: row.rateCtrl,
+                hint: '0',
+                suffix: '%',
+                textAlign: TextAlign.center,
+                hasError: hasRateError,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
+                ],
+                onChanged: (_) => onChanged(),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              flex: 3,
+              child: _InlineField(
+                controller: TextEditingController(
+                    text: taxAmt == 0 ? '' : taxAmt.toStringAsFixed(2)),
+                hint: '0.00',
+                textAlign: TextAlign.right,
+                enabled: false,
+              ),
+            ),
+            const SizedBox(width: 4),
+            GestureDetector(
+              onTap: onRemove,
+              child: Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                    color: AppColors.error.withOpacity(0.10),
+                    shape: BoxShape.circle),
+                child: const Icon(Icons.remove_rounded,
+                    size: 13, color: AppColors.error),
+              ),
+            ),
+          ]),
+          if (hasNameError || hasRateError)
+            Padding(
+              padding: const EdgeInsets.only(left: 4, top: 4, bottom: 2),
+              child: Text(
+                hasNameError ? row.nameError! : row.rateError!,
+                style: const TextStyle(
+                    fontSize: 10,
+                    color: AppColors.error,
+                    fontWeight: FontWeight.w500),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -2607,20 +2695,25 @@ class _ColHeader extends StatelessWidget {
 
 // ── Tax Relief Category Picker ────────────────────────────────────────────────
 
-class _TaxReliefDropdown extends StatelessWidget {
+// Sentinel string used for the "None / Not Applicable" selection when
+// returned from the picker bottom sheet (distinguishes "user picked None"
+// from "user dismissed the sheet without choosing", which returns null).
+const String _kNoneTaxCode = '__none__';
+
+class _TaxReliefPickerField extends StatelessWidget {
   final String? selectedCode;
   final ValueChanged<String?> onChanged;
 
-  const _TaxReliefDropdown({
+  const _TaxReliefPickerField({
     required this.selectedCode,
     required this.onChanged,
   });
 
-  String? _labelForCode(String? code) {
-    if (code == null) return null;
+  String _labelFor(String? code) {
+    if (code == null) return 'None / Not Applicable';
     try {
-      return _kTaxReliefEntries
-          .firstWhere((e) => e.code == code && !e.isHeader)
+      return _kSelectableTaxRelief
+          .firstWhere((e) => e.code == code)
           .label
           .trim();
     } catch (_) {
@@ -2628,142 +2721,258 @@ class _TaxReliefDropdown extends StatelessWidget {
     }
   }
 
-  // Sentinel string used for the "None / Not Applicable" item.
-  // Avoids multiple null-valued items in the list (Flutter asserts exactly 1
-  // item matches widget.value).
-  static const String _kNoneCode = '__none__';
-
-  // Background colours used inside the open dropdown menu.
-  static const Color _kHeaderBg = Color(0xFFF0F0EE); // muted warm grey
-  static const Color _kLeafBg = Colors.white; // clean white for leaves
+  Future<void> _open(BuildContext context) async {
+    final result = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _TaxReliefPickerSheet(selectedCode: selectedCode),
+    );
+    // null means the sheet was dismissed without a choice — leave as-is.
+    if (result != null) {
+      onChanged(result == _kNoneTaxCode ? null : result);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final effectiveValue = selectedCode ?? _kNoneCode;
-
-    // ── Menu items ──────────────────────────────────────────────────────────
-    // Layout: 1 sentinel  +  one item per _kTaxReliefEntries entry.
-    // selectedItemBuilder MUST have the same length — both are built off the
-    // same source list, so they stay in sync automatically.
-    final List<DropdownMenuItem<String>> menuItems = [
-      // None / Not Applicable sentinel — same appearance as selectable leaves
-      DropdownMenuItem<String>(
-        value: _kNoneCode,
+    final label = _labelFor(selectedCode);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _open(context),
         child: Container(
-          color: _kLeafBg,
-          padding: const EdgeInsets.symmetric(vertical: 6),
-          alignment: Alignment.centerLeft,
-          child: const Text(
-            'None / Not Applicable',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w400,
-              color: AppColors.textPrimary,
-            ),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: selectedCode == null
+                        ? AppColors.textHint
+                        : AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Icon(Icons.keyboard_arrow_down_rounded,
+                  size: 18, color: AppColors.textSecondary),
+            ],
           ),
         ),
       ),
-      // Relief categories
-      ..._kTaxReliefEntries.map((e) {
-        if (e.isHeader) {
-          // Section header: distinct background, smaller caps-style label,
-          // not tappable.
-          return DropdownMenuItem<String>(
-            value: 'header_${e.code}',
-            enabled: false,
-            child: Container(
-              color: _kHeaderBg,
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Text(
-                e.label,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textSecondary,
-                  letterSpacing: 0.5,
+    );
+  }
+}
+
+class _TaxReliefPickerSheet extends StatefulWidget {
+  final String? selectedCode;
+  const _TaxReliefPickerSheet({required this.selectedCode});
+
+  @override
+  State<_TaxReliefPickerSheet> createState() => _TaxReliefPickerSheetState();
+}
+
+class _TaxReliefPickerSheetState extends State<_TaxReliefPickerSheet> {
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _query.trim().toLowerCase();
+    final isSearching = query.isNotEmpty;
+    final matchedLeaves = isSearching
+        ? _kSelectableTaxRelief
+            .where((e) => e.label.toLowerCase().contains(query))
+            .toList()
+        : const <_TaxReliefEntry>[];
+
+    return SafeArea(
+      top: false,
+      child: Container(
+        height: MediaQuery.of(context).size.height * 0.82,
+        decoration: const BoxDecoration(
+          color: AppColors.background,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: Column(
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.border,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Tax Relief Category',
+                  style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary),
                 ),
               ),
             ),
-          );
-        }
-        // Selectable leaf: white bg, uniform weight & colour.
-        return DropdownMenuItem<String>(
-          value: e.code,
-          child: Container(
-            color: _kLeafBg,
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            alignment: Alignment.centerLeft,
-            child: Text(
-              e.label,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w400,
-                color: AppColors.textPrimary,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: TextField(
+                controller: _searchCtrl,
+                autofocus: false,
+                onChanged: (v) => setState(() => _query = v),
+                style: const TextStyle(fontSize: 13),
+                decoration: InputDecoration(
+                  hintText: 'Search categories',
+                  hintStyle:
+                      const TextStyle(fontSize: 13, color: AppColors.textHint),
+                  prefixIcon: const Icon(Icons.search_rounded,
+                      size: 18, color: AppColors.textSecondary),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                  filled: true,
+                  fillColor: AppColors.surface,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: AppColors.border),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: AppColors.border),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide:
+                        const BorderSide(color: AppColors.charcoal, width: 1.5),
+                  ),
+                ),
               ),
             ),
-          ),
-        );
-      }),
-    ];
-
-    // ── Selected-item labels (shown in the closed button) ───────────────────
-    // One widget per menuItems entry; centred inside the button.
-    final List<Widget> selectedLabels = [
-      // Sentinel label — matches leaf closed-button style
-      const Align(
-        alignment: Alignment.centerLeft,
-        child: Text(
-          'None / Not Applicable',
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-            color: AppColors.textPrimary,
-          ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                children: [
+                  if (!isSearching)
+                    _TaxPickerTile(
+                      label: 'None / Not Applicable',
+                      selected: widget.selectedCode == null,
+                      onTap: () => Navigator.pop(context, _kNoneTaxCode),
+                    ),
+                  if (isSearching && matchedLeaves.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 40),
+                      child: Center(
+                        child: Text('No matching categories',
+                            style: TextStyle(
+                                fontSize: 13, color: AppColors.textHint)),
+                      ),
+                    ),
+                  if (isSearching)
+                    ...matchedLeaves.map((e) => _TaxPickerTile(
+                          label: e.label.trim(),
+                          selected: widget.selectedCode == e.code,
+                          onTap: () => Navigator.pop(context, e.code),
+                        ))
+                  else
+                    ..._kTaxReliefEntries.map((e) {
+                      if (e.isHeader) {
+                        return Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 16, 10, 6),
+                          child: Text(
+                            e.label.trim(),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textSecondary,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                        );
+                      }
+                      return _TaxPickerTile(
+                        label: e.label.trim(),
+                        selected: widget.selectedCode == e.code,
+                        onTap: () => Navigator.pop(context, e.code),
+                      );
+                    }),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
-      // One label per _kTaxReliefEntries entry
-      ..._kTaxReliefEntries.map((e) => Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              e.isHeader ? e.label : (_labelForCode(e.code) ?? e.label.trim()),
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textPrimary,
-              ),
-            ),
-          )),
-    ];
+    );
+  }
+}
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<String>(
-          value: effectiveValue,
-          isExpanded: true,
-          dropdownColor: _kLeafBg,
-          style: const TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-            color: AppColors.textPrimary,
+class _TaxPickerTile extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _TaxPickerTile({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          decoration: BoxDecoration(
+            color: selected
+                ? AppColors.charcoal.withOpacity(0.06)
+                : AppColors.surface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? AppColors.charcoal : AppColors.border,
+              width: selected ? 1.3 : 1.0,
+            ),
           ),
-          icon: const Icon(
-            Icons.keyboard_arrow_down_rounded,
-            size: 18,
-            color: AppColors.textSecondary,
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              if (selected)
+                const Icon(Icons.check_circle_rounded,
+                    size: 18, color: AppColors.charcoal),
+            ],
           ),
-          selectedItemBuilder: (_) => selectedLabels,
-          items: menuItems,
-          onChanged: (v) => onChanged(v == _kNoneCode ? null : v),
         ),
       ),
     );
