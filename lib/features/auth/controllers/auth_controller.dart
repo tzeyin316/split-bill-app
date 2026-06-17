@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../data/local/local_database.dart';
 import '../../../data/local/session_manager.dart';
@@ -6,7 +7,9 @@ class AuthResult {
   final bool success;
   final String? errorMessage;
 
-  const AuthResult.ok() : success = true, errorMessage = null;
+  const AuthResult.ok()
+      : success = true,
+        errorMessage = null;
   const AuthResult.fail(this.errorMessage) : success = false;
 }
 
@@ -95,8 +98,25 @@ class AuthController {
 
   // ── Sign Out ──────────────────────────────────────────────────────────────
 
+  /// Signs the user out locally, regardless of network availability.
+  ///
+  /// Supabase's signOut() clears the local session first, then makes a
+  /// network call to revoke the refresh token on the server. If there's no
+  /// internet connection, that network call throws — even though the local
+  /// session is already gone. Without handling this, the user would see an
+  /// error on their first attempt and only succeed on a second tap (since by
+  /// then there's no session left to sign out of, so the network call is
+  /// skipped). We treat the server-side revoke as best-effort so sign-out
+  /// always completes locally on the first try, online or offline.
   Future<void> signOut() async {
-    await _client.auth.signOut();
+    try {
+      await _client.auth.signOut(scope: SignOutScope.local);
+    } catch (e) {
+      // Local session is already cleared by the SDK at this point; the
+      // failure here is just the server-side token revoke not going
+      // through (e.g. no internet). Safe to ignore for local sign-out.
+      debugPrint('signOut: server-side revoke failed, continuing locally: $e');
+    }
     await SessionManager.instance.clear();
   }
 
@@ -114,8 +134,7 @@ class AuthController {
 
       final username = (row['username'] as String?) ?? '';
       final email = (row['email'] as String?) ?? user.email ?? '';
-      final createdAt =
-          (row['created_at'] as String?) ??
+      final createdAt = (row['created_at'] as String?) ??
           DateTime.now().toUtc().toIso8601String();
 
       // Write to local SQLite — preserves the original created_at.

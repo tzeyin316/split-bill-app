@@ -61,6 +61,7 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _showEditUsernameSheet() async {
     final controller = TextEditingController(text: _username);
     final formKey = GlobalKey<FormState>();
+    String? serverError;
 
     await showModalBottomSheet(
       context: context,
@@ -112,57 +113,120 @@ class _ProfilePageState extends State<ProfilePage> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                TextFormField(
-                  controller: controller,
-                  autofocus: true,
-                  textInputAction: TextInputAction.done,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    color: AppColors.textPrimary,
-                  ),
-                  decoration: const InputDecoration(
-                    hintText: 'Enter username',
-                    prefixIcon: Icon(Icons.person_outline_rounded,
-                        size: 18, color: AppColors.textHint),
-                  ),
-                  validator: (v) {
-                    final val = v?.trim() ?? '';
-                    if (val.isEmpty) return 'Username cannot be empty';
-                    if (val.length < 2) return 'At least 2 characters required';
-                    if (val.length > 30) return 'Max 30 characters';
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 20),
                 StatefulBuilder(
                   builder: (ctx, setSheetState) {
-                    return ElevatedButton(
-                      onPressed: _saving
-                          ? null
-                          : () async {
-                              if (!formKey.currentState!.validate()) return;
-                              final newName = controller.text.trim();
-
-                              setSheetState(() => _saving = true);
-
-                              final success = await _updateUsername(newName);
-
-                              setSheetState(() => _saving = false);
-
-                              if (success && ctx.mounted) {
-                                Navigator.of(ctx).pop();
-                              }
-                            },
-                      child: _saving
-                          ? const SizedBox(
-                              height: 18,
-                              width: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.white,
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        TextFormField(
+                          controller: controller,
+                          autofocus: true,
+                          textInputAction: TextInputAction.done,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            color: AppColors.textPrimary,
+                          ),
+                          decoration: const InputDecoration(
+                            hintText: 'Enter username',
+                            prefixIcon: Icon(Icons.person_outline_rounded,
+                                size: 18, color: AppColors.textHint),
+                          ),
+                          // Clear any server-side error as soon as the user
+                          // starts editing again, matching the rest of the app.
+                          onChanged: (_) {
+                            if (serverError != null) {
+                              setSheetState(() => serverError = null);
+                            }
+                          },
+                          validator: (v) {
+                            final val = v?.trim() ?? '';
+                            if (val.isEmpty) return 'Username cannot be empty';
+                            if (val.length < 2) {
+                              return 'At least 2 characters required';
+                            }
+                            if (val.length > 30) return 'Max 30 characters';
+                            return null;
+                          },
+                        ),
+                        // Server / non-input errors are shown as a distinct
+                        // error box beneath the field instead of inline.
+                        if (serverError != null) ...[
+                          const SizedBox(height: 8),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: AppColors.error.withValues(alpha: 0.07),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: AppColors.error.withValues(alpha: 0.35),
+                                width: 1,
                               ),
-                            )
-                          : const Text('Save Changes'),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  Icons.info_outline_rounded,
+                                  size: 15,
+                                  color: AppColors.error,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    serverError!,
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      color: AppColors.error,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 20),
+                        ElevatedButton(
+                          onPressed: _saving
+                              ? null
+                              : () async {
+                                  if (!formKey.currentState!.validate()) {
+                                    return;
+                                  }
+                                  final newName = controller.text.trim();
+
+                                  setSheetState(() => _saving = true);
+
+                                  final error = await _updateUsername(newName);
+
+                                  if (error != null) {
+                                    setSheetState(() {
+                                      _saving = false;
+                                      serverError = error;
+                                    });
+                                    return;
+                                  }
+
+                                  setSheetState(() => _saving = false);
+
+                                  if (ctx.mounted) {
+                                    Navigator.of(ctx).pop();
+                                  }
+                                },
+                          child: _saving
+                              ? const SizedBox(
+                                  height: 18,
+                                  width: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Text('Save Changes'),
+                        ),
+                      ],
                     );
                   },
                 ),
@@ -174,24 +238,33 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  Future<bool> _updateUsername(String newName) async {
+  /// Updates the username. Returns `null` on success, or a non-technical
+  /// error message to show under the field on failure.
+  Future<String?> _updateUsername(String newName) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) {
+      return 'Username cannot be empty';
+    }
+
     final user = _supabase.auth.currentUser;
-    if (user == null) return false;
+    if (user == null) {
+      return 'Couldn\'t update username. Please try again.';
+    }
 
     try {
       await _supabase
           .from('profile')
-          .update({'username': newName}).eq('user_id', user.id);
+          .update({'username': trimmed}).eq('user_id', user.id);
 
-      if (mounted) setState(() => _username = newName);
+      if (mounted) setState(() => _username = trimmed);
       _showSnack('Username updated', success: true);
-      return true;
+      return null;
     } on PostgrestException catch (e) {
-      _showSnack(e.message);
-      return false;
-    } catch (_) {
-      _showSnack('Failed to update username');
-      return false;
+      return _friendlyMessage(e,
+          fallback: 'Couldn\'t update username. Please try again.');
+    } catch (e) {
+      return _friendlyMessage(e,
+          fallback: 'Couldn\'t update username. Please try again.');
     }
   }
 
@@ -201,12 +274,15 @@ class _ProfilePageState extends State<ProfilePage> {
     if (_signingOut) return;
     setState(() => _signingOut = true);
     try {
+      // AuthController.signOut() clears the local session regardless of
+      // network availability, so this succeeds offline on the first try.
       await AuthController.instance.signOut();
       if (mounted) context.go(AppConstants.routeLogin);
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() => _signingOut = false);
-        _showSnack('Failed to sign out. Please try again.');
+        _showSnack(_friendlyMessage(e,
+            fallback: 'Failed to sign out. Please try again.'));
       }
     }
   }
@@ -279,8 +355,8 @@ class _ProfilePageState extends State<ProfilePage> {
       // 2. Call Edge Function to delete the auth user via admin API
       await _supabase.functions.invoke('delete-user');
 
-      // 3. Sign out locally
-      await _supabase.auth.signOut();
+      // 3. Sign out locally (clears local session even if offline)
+      await AuthController.instance.signOut();
 
       if (mounted) {
         context.go(AppConstants.routeLogin);
@@ -288,50 +364,83 @@ class _ProfilePageState extends State<ProfilePage> {
     } on PostgrestException catch (e) {
       if (mounted) {
         setState(() => _deletingAccount = false);
-        _showSnack(e.message);
+        _showSnack(_friendlyMessage(e,
+            fallback: 'Couldn\'t delete your account. Please try again.'));
       }
     } on FunctionException catch (e) {
       if (mounted) {
         setState(() => _deletingAccount = false);
-        final reason = e.details?.toString() ?? e.status?.toString();
-        _showSnack(
-          reason != null
-              ? 'Delete failed: $reason'
-              : 'Delete failed. Please try again.',
-        );
+        _showSnack(_friendlyMessage(e,
+            fallback: 'Couldn\'t delete your account. Please try again.'));
       }
     } catch (e) {
       if (mounted) {
         setState(() => _deletingAccount = false);
-        final msg = e.toString().toLowerCase();
-        if (msg.contains('network') ||
-            msg.contains('socket') ||
-            msg.contains('host lookup') ||
-            msg.contains('connection') ||
-            msg.contains('failed host')) {
-          _showSnack('No internet connection. Please check your network.');
-        } else {
-          _showSnack('Delete failed: ${e.toString()}');
-        }
+        _showSnack(_friendlyMessage(e,
+            fallback: 'Couldn\'t delete your account. Please try again.'));
       }
     }
   }
 
   // ── Helpers ───────────────────────────────────────────────────────────────
 
+  /// Converts any exception into a short, non-technical message. Network
+  /// issues get a specific message; everything else falls back to [fallback]
+  /// so raw Postgrest/Function/SDK error text never reaches the user.
+  String _friendlyMessage(Object error, {required String fallback}) {
+    final msg = error.toString().toLowerCase();
+    if (msg.contains('network') ||
+        msg.contains('socket') ||
+        msg.contains('host lookup') ||
+        msg.contains('connection') ||
+        msg.contains('failed host')) {
+      return 'No internet connection. Please check your network and try again.';
+    }
+    return fallback;
+  }
+
   void _showSnack(String message, {bool success = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500)),
-        backgroundColor: success ? AppColors.success : AppColors.error,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        margin: const EdgeInsets.all(16),
-        duration: const Duration(seconds: 4),
-      ),
-    );
+    final color = success ? AppColors.success : AppColors.error;
+    ScaffoldMessenger.of(context)
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Icon(
+                success
+                    ? Icons.check_circle_outline_rounded
+                    : Icons.info_outline_rounded,
+                size: 20,
+                color: color,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  message,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w400,
+                    color: color,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          backgroundColor: color.withValues(alpha: 0.08),
+          elevation: 0,
+          behavior: SnackBarBehavior.floating,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: color.withValues(alpha: 0.35), width: 1),
+          ),
+          margin: const EdgeInsets.all(16),
+          duration: const Duration(seconds: 4),
+        ),
+      );
   }
 
   // ── Build ─────────────────────────────────────────────────────────────────
