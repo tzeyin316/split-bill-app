@@ -19,6 +19,8 @@ class _ProfilePageState extends State<ProfilePage> {
   String? _email;
   bool _loading = true;
   bool _saving = false;
+  bool _signingOut = false;
+  bool _deletingAccount = false;
 
   @override
   void initState() {
@@ -196,8 +198,17 @@ class _ProfilePageState extends State<ProfilePage> {
   // ── Sign out ──────────────────────────────────────────────────────────────
 
   Future<void> _signOut() async {
-    await AuthController.instance.signOut();
-    if (mounted) context.go(AppConstants.routeLogin);
+    if (_signingOut) return;
+    setState(() => _signingOut = true);
+    try {
+      await AuthController.instance.signOut();
+      if (mounted) context.go(AppConstants.routeLogin);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _signingOut = false);
+        _showSnack('Failed to sign out. Please try again.');
+      }
+    }
   }
 
   // ── Delete account ────────────────────────────────────────────────────────
@@ -257,29 +268,51 @@ class _ProfilePageState extends State<ProfilePage> {
     final user = _supabase.auth.currentUser;
     if (user == null) return;
 
-    setState(() => _loading = true);
+    setState(() => _deletingAccount = true);
 
     try {
-      // Delete profile row first (auth row may cascade or require admin SDK)
-      await _supabase.from('profile').delete().eq('user_id', user.id);
+      // 1. Mark all group memberships as 'left'
+      await _supabase
+          .from('member')
+          .update({'status': 'left'}).eq('user_id', user.id);
 
-      // Sign out — actual auth deletion typically needs a Supabase Edge Function
-      // or admin API; sign-out is the safe fallback here.
+      // 2. Call Edge Function to delete the auth user via admin API
+      await _supabase.functions.invoke('delete-user');
+
+      // 3. Sign out locally
       await _supabase.auth.signOut();
 
       if (mounted) {
-        _showSnack('Account deleted', success: true);
         context.go(AppConstants.routeLogin);
       }
     } on PostgrestException catch (e) {
       if (mounted) {
-        setState(() => _loading = false);
+        setState(() => _deletingAccount = false);
         _showSnack(e.message);
       }
-    } catch (_) {
+    } on FunctionException catch (e) {
       if (mounted) {
-        setState(() => _loading = false);
-        _showSnack('Failed to delete account');
+        setState(() => _deletingAccount = false);
+        final reason = e.details?.toString() ?? e.status?.toString();
+        _showSnack(
+          reason != null
+              ? 'Delete failed: $reason'
+              : 'Delete failed. Please try again.',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _deletingAccount = false);
+        final msg = e.toString().toLowerCase();
+        if (msg.contains('network') ||
+            msg.contains('socket') ||
+            msg.contains('host lookup') ||
+            msg.contains('connection') ||
+            msg.contains('failed host')) {
+          _showSnack('No internet connection. Please check your network.');
+        } else {
+          _showSnack('Delete failed: ${e.toString()}');
+        }
       }
     }
   }
@@ -296,7 +329,7 @@ class _ProfilePageState extends State<ProfilePage> {
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
         margin: const EdgeInsets.all(16),
-        duration: const Duration(seconds: 3),
+        duration: const Duration(seconds: 4),
       ),
     );
   }
@@ -381,48 +414,23 @@ class _ProfilePageState extends State<ProfilePage> {
                           ],
                         ),
 
-                        const SizedBox(height: 28),
+                        const SizedBox(height: 32),
 
-                        // ── Actions ──────────────────────────────────────
-                        _SectionLabel('Actions'),
-                        const SizedBox(height: 8),
-                        _InfoCard(
-                          children: [
-                            _InfoRow(
-                              icon: Icons.logout_rounded,
-                              label: 'Sign Out',
-                              value: '',
-                              onTap: _signOut,
-                              iconColor: AppColors.charcoal,
-                              labelColor: AppColors.charcoal,
-                              trailing: const Icon(
-                                Icons.chevron_right_rounded,
-                                size: 18,
-                                color: AppColors.textHint,
-                              ),
-                            ),
-                          ],
+                        // ── Sign Out button ───────────────────────────────
+                        _ActionButton(
+                          label: 'Sign Out',
+                          onTap: _signOut,
+                          loading: _signingOut,
                         ),
 
                         const SizedBox(height: 12),
 
-                        // ── Danger zone ──────────────────────────────────
-                        _InfoCard(
-                          children: [
-                            _InfoRow(
-                              icon: Icons.delete_outline_rounded,
-                              label: 'Delete Account',
-                              value: '',
-                              onTap: _confirmDeleteAccount,
-                              iconColor: AppColors.error,
-                              labelColor: AppColors.error,
-                              trailing: const Icon(
-                                Icons.chevron_right_rounded,
-                                size: 18,
-                                color: AppColors.textHint,
-                              ),
-                            ),
-                          ],
+                        // ── Delete Account button ─────────────────────────
+                        _ActionButton(
+                          label: 'Delete Account',
+                          onTap: _confirmDeleteAccount,
+                          destructive: true,
+                          loading: _deletingAccount,
                         ),
 
                         const SizedBox(height: 32),
@@ -451,10 +459,10 @@ class _Avatar extends StatelessWidget {
       width: 76,
       height: 76,
       decoration: BoxDecoration(
-        color: AppColors.primary.withOpacity(0.12),
+        color: AppColors.primary.withValues(alpha: 0.12),
         shape: BoxShape.circle,
-        border:
-            Border.all(color: AppColors.primary.withOpacity(0.25), width: 2),
+        border: Border.all(
+            color: AppColors.primary.withValues(alpha: 0.25), width: 2),
       ),
       alignment: Alignment.center,
       child: Text(
@@ -557,6 +565,84 @@ class _InfoRow extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ActionButton extends StatefulWidget {
+  final String label;
+  final VoidCallback? onTap;
+  final bool destructive;
+  final bool loading;
+
+  const _ActionButton({
+    required this.label,
+    this.onTap,
+    this.destructive = false,
+    this.loading = false,
+  });
+
+  @override
+  State<_ActionButton> createState() => _ActionButtonState();
+}
+
+class _ActionButtonState extends State<_ActionButton> {
+  bool _pressed = false;
+
+  Future<void> _handleTap() async {
+    if (widget.onTap == null || widget.loading) return;
+    setState(() => _pressed = true);
+    await Future.delayed(const Duration(milliseconds: 120));
+    if (mounted) setState(() => _pressed = false);
+    widget.onTap!();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.destructive ? AppColors.error : AppColors.charcoal;
+    final pressed = _pressed || widget.loading;
+
+    return GestureDetector(
+      onTap: _handleTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 80),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        decoration: BoxDecoration(
+          color: widget.destructive
+              ? AppColors.error.withValues(alpha: pressed ? 0.14 : 0.06)
+              : (pressed
+                  ? AppColors.charcoal.withValues(alpha: 0.08)
+                  : AppColors.surface),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: widget.destructive
+                ? AppColors.error.withValues(alpha: pressed ? 0.55 : 0.35)
+                : (pressed
+                    ? AppColors.charcoal.withValues(alpha: 0.4)
+                    : AppColors.border),
+            width: 0.8,
+          ),
+        ),
+        alignment: Alignment.center,
+        child: widget.loading
+            ? SizedBox(
+                height: 16,
+                width: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: color,
+                ),
+              )
+            : Text(
+                widget.label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
+              ),
       ),
     );
   }
