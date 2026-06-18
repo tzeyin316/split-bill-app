@@ -5,8 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
-import '../../../data/local/local_database.dart'; // Adjust this path to where your file actually is
-import '../../../data/services/currency_api.dart'; // Adjust this path to where your file actually is
+import '../../../data/services/currency_api.dart';
 import '../../../core/theme/app_theme.dart';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -26,12 +25,63 @@ const _kCategories = [
 const _kSplitMethods = ['equal', 'amount', 'item'];
 const _kSplitMethodLabels = ['Equally', 'By Amount', 'By Item'];
 
-// Tax relief entries: (label, dbCode, isSelectable)
-// Only leaf nodes (no subcategories, or the subcategories themselves) are selectable.
+const _kCurrencies = [
+  'MYR',
+  'USD',
+  'EUR',
+  'GBP',
+  'SGD',
+  'CHF',
+  'CAD',
+  'AUD',
+  'BND',
+  'CNY',
+  'JPY',
+  'KRW',
+  'THB',
+  'IDR',
+  'VND',
+  'HKD',
+  'TWD',
+  'INR',
+  'PHP',
+  'PKR',
+  'SAR',
+  'NPR',
+  'AED',
+  'MMK',
+  'KHR',
+  'EGP',
+  'NZD',
+  'SDR',
+];
+
+const _kMonths = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+// Sentinel for "None / Not Applicable" selection returned from the tax picker.
+const String _kNoneTaxCode = '__none__';
+
+double _round2(double value) => double.parse(value.toStringAsFixed(2));
+
+// ── Tax Relief Entries ─────────────────────────────────────────────────────────
+
 class _TaxReliefEntry {
   final String label;
   final String code;
-  final bool isHeader; // headers cannot be selected
+  final bool isHeader;
   const _TaxReliefEntry(this.label, this.code, {this.isHeader = false});
 }
 
@@ -80,60 +130,93 @@ const _kTaxReliefEntries = <_TaxReliefEntry>[
   _TaxReliefEntry('22 – Housing loan interest', '22'),
 ];
 
-// Only selectable entries (leaf nodes)
 final _kSelectableTaxRelief =
     _kTaxReliefEntries.where((e) => !e.isHeader).toList();
 
-const _kCurrencies = [
-  'MYR',
-  'USD',
-  'EUR',
-  'GBP',
-  'SGD',
-  'CHF',
-  'CAD',
-  'AUD',
-  'BND',
-  'CNY',
-  'JPY',
-  'KRW',
-  'THB',
-  'IDR',
-  'VND',
-  'HKD',
-  'TWD',
-  'INR',
-  'PHP',
-  'PKR',
-  'SAR',
-  'NPR',
-  'AED',
-  'MMK',
-  'KHR',
-  'EGP',
-  'NZD',
-  'SDR',
-];
+// ── Edit-mode seed data ────────────────────────────────────────────────────────
+//
+// Pass an [ExpenseEditSeed] to [AddExpenseSheet] to open in edit mode.
+// All fields are nullable; omit any you don't need to pre-populate.
 
-const _kMonths = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
+class ExpenseEditSeed {
+  final String expenseId;
+  final String description;
+  final DateTime date;
+  final String category;
+  final String currency;
+  final double? exchangeRate;
+  // true  → the original record used a flat total (no line items)
+  // false → the original record has item rows
+  final bool useTotal;
+  final double? totalAmount;
+  final List<ItemSeed> items;
+  final List<TaxSeed> taxes;
+  final double discount;
+  final double rounding;
+  final String? paidByMemberId;
+  final String splitMethod;
+  final List<SplitSeed> splits;
+  final String? incomeTaxCategory;
+  final String? incomeTaxMemberId;
+  final String? receiptLocalPath;
 
-// Rounds a monetary value to 2 decimal places (used for amounts/converted
-// amounts persisted to Supabase). Exchange rates are NOT passed through this
-// — they keep their full (4 decimal place) precision.
-double _round2(double value) => double.parse(value.toStringAsFixed(2));
+  const ExpenseEditSeed({
+    required this.expenseId,
+    required this.description,
+    required this.date,
+    required this.category,
+    required this.currency,
+    this.exchangeRate,
+    required this.useTotal,
+    this.totalAmount,
+    this.items = const [],
+    this.taxes = const [],
+    this.discount = 0,
+    this.rounding = 0,
+    this.paidByMemberId,
+    required this.splitMethod,
+    this.splits = const [],
+    this.incomeTaxCategory,
+    this.incomeTaxMemberId,
+    this.receiptLocalPath,
+  });
+}
+
+class ItemSeed {
+  final String itemId;
+  final String name;
+  final double quantity;
+  final double unitPrice;
+  const ItemSeed({
+    required this.itemId,
+    required this.name,
+    required this.quantity,
+    required this.unitPrice,
+  });
+}
+
+class TaxSeed {
+  final String taxId;
+  final String name;
+  final double rate;
+  const TaxSeed({
+    required this.taxId,
+    required this.name,
+    required this.rate,
+  });
+}
+
+class SplitSeed {
+  final String memberId;
+  final double amountOwed;
+  // item assignments: Map<itemId, assignedQty>
+  final Map<String, double> itemAssignments;
+  const SplitSeed({
+    required this.memberId,
+    required this.amountOwed,
+    this.itemAssignments = const {},
+  });
+}
 
 // ── Data Models ────────────────────────────────────────────────────────────────
 
@@ -146,10 +229,11 @@ class _ItemRow {
   String? qtyError;
   String? priceError;
 
-  _ItemRow({required this.id})
-      : nameCtrl = TextEditingController(),
-        qtyCtrl = TextEditingController(text: ''), // Keep empty by default
-        priceCtrl = TextEditingController(text: ''); // Keep empty by default
+  _ItemRow(
+      {required this.id, String name = '', String qty = '', String price = ''})
+      : nameCtrl = TextEditingController(text: name),
+        qtyCtrl = TextEditingController(text: qty),
+        priceCtrl = TextEditingController(text: price);
 
   double get subtotal {
     final q = double.tryParse(qtyCtrl.text) ?? 0;
@@ -171,9 +255,9 @@ class _TaxRow {
   String? nameError;
   String? rateError;
 
-  _TaxRow({required this.id})
-      : nameCtrl = TextEditingController(),
-        rateCtrl = TextEditingController(text: ''); // Keep empty by default
+  _TaxRow({required this.id, String name = '', String rate = ''})
+      : nameCtrl = TextEditingController(text: name),
+        rateCtrl = TextEditingController(text: rate);
 
   void dispose() {
     nameCtrl.dispose();
@@ -186,15 +270,14 @@ class _SplitMember {
   final String displayName;
   bool included;
   final TextEditingController amountCtrl;
-
-  // Dynamic Item Breakdown Assignment: Map<ItemId, AssignedQuantity>
   Map<String, TextEditingController> itemAssignments = {};
 
   _SplitMember({
     required this.memberId,
     required this.displayName,
     this.included = true,
-  }) : amountCtrl = TextEditingController(text: ''); // Keep empty by default
+    String amount = '',
+  }) : amountCtrl = TextEditingController(text: amount);
 
   void dispose() {
     amountCtrl.dispose();
@@ -212,13 +295,20 @@ class AddExpenseSheet extends StatefulWidget {
   final String entryType; // 'manual' | 'upload' | 'camera'
   final VoidCallback onSaved;
 
+  /// When non-null, the sheet opens in **edit mode** and pre-fills all fields
+  /// from this seed. The save button will call [_update] instead of [_insert].
+  final ExpenseEditSeed? editSeed;
+
   const AddExpenseSheet({
     super.key,
     required this.groupId,
     required this.baseCurrency,
     required this.entryType,
     required this.onSaved,
+    this.editSeed,
   });
+
+  bool get isEditing => editSeed != null;
 
   @override
   State<AddExpenseSheet> createState() => _AddExpenseSheetState();
@@ -228,58 +318,52 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
   final _client = Supabase.instance.client;
   static const _uuid = Uuid();
 
-  // ── Wizard Step ────────────────────────────────────────────────────────────
+  // ── Wizard Step ─────────────────────────────────────────────────────────────
   int _step = 0;
   late final PageController _pageCtrl;
 
-  // ── Step 1 Validation Triggers ─────────────────────────────────────────────
+  // ── Step 1 Validation ───────────────────────────────────────────────────────
   String? _descError;
   String? _totalAmountError;
   bool _attemptedStep1 = false;
 
-  // ── Step 2 Validation Triggers ─────────────────────────────────────────────
+  // ── Step 2 Validation ───────────────────────────────────────────────────────
   bool _attemptedStep2 = false;
   String? _paidByError;
-  Map<String, String> _itemSumErrors = {}; // ItemId -> Error Message
+  Map<String, String> _itemSumErrors = {};
 
-  // ── Step 1 State Fields ────────────────────────────────────────────────────
+  // ── Step 1 State ────────────────────────────────────────────────────────────
   final _descCtrl = TextEditingController();
   DateTime _date = DateTime.now();
   String _category = 'Food & Beverages';
   String _currency = 'MYR';
   final _exchangeRateCtrl = TextEditingController();
-
   bool _useTotal = false;
-  final _totalAmountCtrl =
-      TextEditingController(text: ''); // Keep empty by default
-
+  final _totalAmountCtrl = TextEditingController();
   final List<_ItemRow> _items = [];
   final List<_TaxRow> _taxes = [];
+  final _discountCtrl = TextEditingController();
+  final _roundingCtrl = TextEditingController();
 
-  final _discountCtrl =
-      TextEditingController(text: ''); // Keep empty by default
-  final _roundingCtrl =
-      TextEditingController(text: ''); // Keep empty by default
-
-  // ── Step 2 State Fields ────────────────────────────────────────────────────
+  // ── Step 2 State ────────────────────────────────────────────────────────────
   List<Map<String, dynamic>> _members = [];
   bool _loadingMembers = true;
   String? _paidByMemberId;
   String _splitMethod = 'equal';
   List<_SplitMember> _splits = [];
 
-  // ── Step 3 State Fields ────────────────────────────────────────────────────
+  // ── Step 3 State ────────────────────────────────────────────────────────────
   String? _incomeTaxCategory;
   String? _incomeTaxMemberId;
   File? _receiptFile;
   String? _receiptLocalPath;
 
-  // ── Misc ───────────────────────────────────────────────────────────────────
+  // ── Misc ────────────────────────────────────────────────────────────────────
   bool _saving = false;
   String? _generalError;
   bool _fetchingRate = false;
 
-  // ── Derived Parameters ─────────────────────────────────────────────────────
+  // ── Derived ─────────────────────────────────────────────────────────────────
 
   double get _itemsSubtotal {
     if (_useTotal) return double.tryParse(_totalAmountCtrl.text) ?? 0;
@@ -300,16 +384,23 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
       _itemsSubtotal + _taxesTotal - _discount + _rounding;
 
   bool get _isSameCurrency => _currency == widget.baseCurrency;
-
   double get _exchangeRate =>
       _isSameCurrency ? 1.0 : (double.tryParse(_exchangeRateCtrl.text) ?? 1.0);
+
+  // ── Lifecycle ───────────────────────────────────────────────────────────────
 
   @override
   void initState() {
     super.initState();
     _pageCtrl = PageController();
     _currency = widget.baseCurrency;
-    _addItem();
+
+    if (widget.isEditing) {
+      _populateFromSeed(widget.editSeed!);
+    } else {
+      _addItem();
+    }
+
     _loadMembers();
   }
 
@@ -327,7 +418,64 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     super.dispose();
   }
 
-  // ── Member Initialization ──────────────────────────────────────────────────
+  // ── Seed population (edit mode) ─────────────────────────────────────────────
+
+  void _populateFromSeed(ExpenseEditSeed seed) {
+    _descCtrl.text = seed.description;
+    _date = seed.date;
+    _category = seed.category;
+    _currency = seed.currency;
+    _useTotal = seed.useTotal;
+    _splitMethod = seed.splitMethod;
+    _incomeTaxCategory = seed.incomeTaxCategory;
+    _incomeTaxMemberId = seed.incomeTaxMemberId;
+    _receiptLocalPath = seed.receiptLocalPath;
+    if (seed.receiptLocalPath != null) {
+      _receiptFile = File(seed.receiptLocalPath!);
+    }
+
+    if (seed.exchangeRate != null && seed.exchangeRate != 1.0) {
+      _exchangeRateCtrl.text = seed.exchangeRate!.toStringAsFixed(4);
+    }
+
+    if (seed.useTotal && seed.totalAmount != null) {
+      _totalAmountCtrl.text = seed.totalAmount!.toStringAsFixed(2);
+    }
+
+    if (seed.discount != 0) {
+      _discountCtrl.text = seed.discount.toStringAsFixed(2);
+    }
+    if (seed.rounding != 0) {
+      _roundingCtrl.text = seed.rounding.toStringAsFixed(2);
+    }
+
+    // Items
+    for (final item in seed.items) {
+      _items.add(_ItemRow(
+        id: item.itemId,
+        name: item.name,
+        qty: item.quantity % 1 == 0
+            ? item.quantity.toInt().toString()
+            : item.quantity.toStringAsFixed(2),
+        price: item.unitPrice.toStringAsFixed(2),
+      ));
+    }
+    if (_items.isEmpty && !seed.useTotal) _addItem();
+
+    // Taxes
+    for (final tax in seed.taxes) {
+      _taxes.add(_TaxRow(
+        id: tax.taxId,
+        name: tax.name,
+        rate: tax.rate.toStringAsFixed(2),
+      ));
+    }
+
+    // Splits — will be reconciled against _members once loaded
+    _paidByMemberId = seed.paidByMemberId;
+  }
+
+  // ── Member loading ──────────────────────────────────────────────────────────
 
   Future<void> _loadMembers() async {
     try {
@@ -344,42 +492,83 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           myMemberId = (m['member_id'] as String).replaceAll(' ', '');
         }
       }
-      final splits = list
-          .map((m) => _SplitMember(
-                memberId: (m['member_id'] as String).replaceAll(' ', ''),
-                displayName: m['display_name'] as String? ?? 'Unknown',
-              ))
-          .toList();
+
+      final seed = widget.editSeed;
+      final splits = list.map((m) {
+        final memberId = (m['member_id'] as String).replaceAll(' ', '');
+        final displayName = m['display_name'] as String? ?? 'Unknown';
+
+        // In edit mode, restore existing split amounts from the seed
+        if (seed != null) {
+          final existing =
+              seed.splits.where((s) => s.memberId == memberId).firstOrNull;
+          final amount =
+              existing != null ? existing.amountOwed.toStringAsFixed(2) : '';
+          final member = _SplitMember(
+            memberId: memberId,
+            displayName: displayName,
+            amount: amount,
+            included: existing != null,
+          );
+          return member;
+        }
+
+        return _SplitMember(memberId: memberId, displayName: displayName);
+      }).toList();
+
       if (mounted) {
         setState(() {
           _members = list;
-          _paidByMemberId = (myMemberId ??
+          _paidByMemberId ??= (myMemberId ??
                   (list.isNotEmpty ? list[0]['member_id'] as String : null))
               ?.replaceAll(' ', '');
-          _incomeTaxMemberId = _paidByMemberId;
+          _incomeTaxMemberId ??= _paidByMemberId;
           _splits = splits;
           _loadingMembers = false;
         });
         _syncItemControllers();
-        _recalcSplits();
+
+        // In edit mode, restore per-item assignments to split members
+        if (seed != null) {
+          _restoreItemAssignments(seed);
+        } else {
+          _recalcSplits();
+        }
       }
     } catch (_) {
       if (mounted) setState(() => _loadingMembers = false);
     }
   }
 
+  /// After splits and items are both ready, populate item assignment controllers
+  /// from the seed data.
+  void _restoreItemAssignments(ExpenseEditSeed seed) {
+    for (final s in _splits) {
+      for (final item in _items) {
+        final seedSplit =
+            seed.splits.where((ss) => ss.memberId == s.memberId).firstOrNull;
+        final qty = seedSplit?.itemAssignments[item.id] ?? 0.0;
+        s.itemAssignments[item.id] = TextEditingController(
+          text: qty > 0
+              ? (qty % 1 == 0 ? qty.toInt().toString() : qty.toStringAsFixed(2))
+              : '',
+        );
+      }
+    }
+    setState(() {});
+  }
+
   void _syncItemControllers() {
     for (final s in _splits) {
       for (final item in _items) {
         if (!s.itemAssignments.containsKey(item.id)) {
-          s.itemAssignments[item.id] =
-              TextEditingController(text: ''); // Keep empty by default
+          s.itemAssignments[item.id] = TextEditingController();
         }
       }
     }
   }
 
-  // ── Item Row Helpers ───────────────────────────────────────────────────────
+  // ── Item/Tax helpers ────────────────────────────────────────────────────────
 
   void _addItem() {
     setState(() {
@@ -393,9 +582,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     _items[i].dispose();
     setState(() {
       _items.removeAt(i);
-      for (final s in _splits) {
-        s.itemAssignments.remove(id);
-      }
+      for (final s in _splits) s.itemAssignments.remove(id);
     });
   }
 
@@ -406,7 +593,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     setState(() => _taxes.removeAt(i));
   }
 
-  // ── Split Calculation Logic ────────────────────────────────────────────────
+  // ── Split Calculation ───────────────────────────────────────────────────────
 
   void _recalcSplits() {
     if (_splitMethod == 'equal') {
@@ -417,33 +604,25 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         s.amountCtrl.text = s.included ? perHead.toStringAsFixed(2) : '';
       }
     } else if (_splitMethod == 'item' && !_useTotal) {
-      // Pro-rata computation of overall dynamic itemized pricing weight sums
       double calculatedSubtotalSum = 0;
       Map<String, double> memberItemSubtotals = {};
-
-      for (final s in _splits) {
-        memberItemSubtotals[s.memberId] = 0.0;
-      }
-
+      for (final s in _splits) memberItemSubtotals[s.memberId] = 0.0;
       for (final item in _items) {
         final itemPrice = double.tryParse(item.priceCtrl.text) ?? 0.0;
         for (final s in _splits) {
           final assignedQty =
               double.tryParse(s.itemAssignments[item.id]?.text ?? '') ?? 0.0;
-          final itemAllocatedCost = assignedQty * itemPrice;
+          final cost = assignedQty * itemPrice;
           memberItemSubtotals[s.memberId] =
-              (memberItemSubtotals[s.memberId] ?? 0.0) + itemAllocatedCost;
-          calculatedSubtotalSum += itemAllocatedCost;
+              (memberItemSubtotals[s.memberId] ?? 0.0) + cost;
+          calculatedSubtotalSum += cost;
         }
       }
-
-      // Pro-rate dynamic taxes, discounts, and rounding across allocations safely
       for (final s in _splits) {
         if (calculatedSubtotalSum > 0) {
-          final structuralRatio =
+          final ratio =
               memberItemSubtotals[s.memberId]! / calculatedSubtotalSum;
-          final memberFinalShare = structuralRatio * _grandTotal;
-          s.amountCtrl.text = memberFinalShare.toStringAsFixed(2);
+          s.amountCtrl.text = (ratio * _grandTotal).toStringAsFixed(2);
         } else {
           s.amountCtrl.text = '';
         }
@@ -452,7 +631,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     if (mounted) setState(() {});
   }
 
-  // ── Navigation Control ─────────────────────────────────────────────────────
+  // ── Navigation ──────────────────────────────────────────────────────────────
 
   void _goNext() {
     if (_step == 0) {
@@ -472,7 +651,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           duration: const Duration(milliseconds: 320), curve: Curves.easeInOut);
       if (_step == 1) _recalcSplits();
     } else {
-      _submit();
+      widget.isEditing ? _update() : _insert();
     }
   }
 
@@ -487,7 +666,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     }
   }
 
-  // ── Field Validations ──────────────────────────────────────────────────────
+  // ── Validation ──────────────────────────────────────────────────────────────
 
   bool _validateStep1() {
     bool valid = true;
@@ -516,7 +695,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         } else {
           item.nameError = null;
         }
-
         final qtyVal = double.tryParse(item.qtyCtrl.text) ?? 0;
         if (item.qtyCtrl.text.trim().isEmpty || qtyVal <= 0) {
           item.qtyError = 'Quantity required';
@@ -524,7 +702,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         } else {
           item.qtyError = null;
         }
-
         final priceVal = double.tryParse(item.priceCtrl.text) ?? 0;
         if (item.priceCtrl.text.trim().isEmpty || priceVal <= 0) {
           item.priceError = 'Invalid price';
@@ -534,7 +711,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         }
       }
     }
-    // Validate taxes — if any tax has been added, name and rate are required
+
     for (final tax in _taxes) {
       if (tax.nameCtrl.text.trim().isEmpty) {
         tax.nameError = 'Tax name required';
@@ -569,9 +746,8 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     if (_splitMethod == 'amount') {
       double totalAssigned = 0;
       for (final s in _splits) {
-        if (s.included) {
+        if (s.included)
           totalAssigned += double.tryParse(s.amountCtrl.text) ?? 0;
-        }
       }
       final diff = _grandTotal - totalAssigned;
       if (diff.abs() > 0.02) {
@@ -606,24 +782,51 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     return valid;
   }
 
-  // ── Database Submission ────────────────────────────────────────────────────
+  // ── Insert (add mode) ───────────────────────────────────────────────────────
 
-  Future<void> _submit() async {
+  Future<void> _insert() async {
     setState(() {
       _saving = true;
       _generalError = null;
     });
     try {
       final expenseId = _uuid.v4();
-      final exchangeRate = _exchangeRate; // kept at full (4dp) precision
+      await _writeExpense(expenseId);
+      if (mounted) {
+        Navigator.pop(context);
+        widget.onSaved();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _generalError = 'Save failed. Please try again.';
+        });
+      }
+    }
+  }
+
+  // ── Update (edit mode) ──────────────────────────────────────────────────────
+  //
+  // Strategy: delete all child rows for the existing expense_id, then re-insert
+  // everything fresh. This avoids partial-update complexity while remaining safe
+  // (the expense row itself is updated in-place to preserve any FK references
+  // from other tables such as payment or activity).
+
+  Future<void> _update() async {
+    setState(() {
+      _saving = true;
+      _generalError = null;
+    });
+    try {
+      final expenseId = widget.editSeed!.expenseId;
+      final exchangeRate = _exchangeRate;
       final totalAmount = _round2(_grandTotal);
       final convertedAmount =
           _isSameCurrency ? totalAmount : _round2(_grandTotal * exchangeRate);
 
-      // ── Supabase: expense ────────────────────────────────────────────────
-      await _client.from('expense').insert({
-        'expense_id': expenseId,
-        'group_id': widget.groupId,
+      // Update the parent expense row in-place
+      await _client.from('expense').update({
         'date': _date.toUtc().toIso8601String(),
         'description': _descCtrl.text.trim(),
         'category': _category,
@@ -633,118 +836,19 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         'exchange_rate': exchangeRate,
         'split_method': _splitMethod,
         'paid_by': _paidByMemberId,
-        if (_incomeTaxCategory != null)
-          'income_tax_category': _incomeTaxCategory,
-        if (_incomeTaxMemberId != null)
-          'income_tax_member_id': _incomeTaxMemberId,
-      });
+        'income_tax_category': _incomeTaxCategory,
+        'income_tax_member_id': _incomeTaxMemberId,
+      }).eq('expense_id', expenseId);
 
-      // ── Items ────────────────────────────────────────────────────────────
-      if (!_useTotal) {
-        for (final item in _items) {
-          final unitPrice =
-              _round2(double.tryParse(item.priceCtrl.text) ?? 0.0);
-          final convertedPrice =
-              _isSameCurrency ? unitPrice : _round2(unitPrice * exchangeRate);
+      // Wipe and re-insert child rows
+      await Future.wait([
+        _client.from('item').delete().eq('expense_id', expenseId),
+        _client.from('tax').delete().eq('expense_id', expenseId),
+        _client.from('split').delete().eq('expense_id', expenseId),
+        _client.from('receipt').delete().eq('expense_id', expenseId),
+      ]);
 
-          await _client.from('item').insert({
-            'item_id': item.id,
-            'expense_id': expenseId,
-            'item_name': item.nameCtrl.text.trim(),
-            'quantity': (double.tryParse(item.qtyCtrl.text) ?? 0.0).toInt(),
-            'unit_price': unitPrice,
-            'converted_price': convertedPrice,
-          });
-        }
-      }
-
-      // ── Taxes ────────────────────────────────────────────────────────────
-      for (final tax in _taxes) {
-        final taxId = _uuid.v4();
-        final rate = double.tryParse(tax.rateCtrl.text) ?? 0.0;
-        final taxAmount = _round2(_itemsSubtotal * rate / 100);
-        final convertedTaxAmt =
-            _isSameCurrency ? taxAmount : _round2(taxAmount * exchangeRate);
-
-        await _client.from('tax').insert({
-          'tax_id': taxId,
-          'expense_id': expenseId,
-          'tax_name': tax.nameCtrl.text.trim(),
-          'tax_rate': rate,
-          'tax_amount': taxAmount,
-          'converted_tax_amt': convertedTaxAmt,
-        });
-      }
-
-      // ── Splits ───────────────────────────────────────────────────────────
-      for (final split in _splits) {
-        if (_splitMethod == 'equal' || _splitMethod == 'amount') {
-          if (split.included) {
-            final splitId = _uuid.v4();
-            final amountOwed =
-                _round2(double.tryParse(split.amountCtrl.text) ?? 0.0);
-            final convertedAmtOwed = _isSameCurrency
-                ? amountOwed
-                : _round2(amountOwed * exchangeRate);
-
-            await _client.from('split').insert({
-              'split_id': splitId,
-              'expense_id': expenseId,
-              'debtor_id': split.memberId,
-              'creditor_id': _paidByMemberId,
-              'amount_owed': amountOwed,
-              'converted_amt_owed': convertedAmtOwed,
-            });
-          }
-        } else if (_splitMethod == 'item' && !_useTotal) {
-          final dynamicShareAmount =
-              _round2(double.tryParse(split.amountCtrl.text) ?? 0.0);
-          if (dynamicShareAmount > 0) {
-            final splitId = _uuid.v4();
-            final convertedAmtOwed = _isSameCurrency
-                ? dynamicShareAmount
-                : _round2(dynamicShareAmount * exchangeRate);
-
-            await _client.from('split').insert({
-              'split_id': splitId,
-              'expense_id': expenseId,
-              'debtor_id': split.memberId,
-              'creditor_id': _paidByMemberId,
-              'amount_owed': dynamicShareAmount,
-              'converted_amt_owed': convertedAmtOwed,
-            });
-          }
-        }
-      }
-
-      // ── Receipt ──────────────────────────────────────────────────────────
-      if (_receiptLocalPath != null && _receiptFile != null) {
-        final receiptId = _uuid.v4();
-        final fileExt = _receiptLocalPath!.split('.').last.toLowerCase();
-        final storagePath = 'receipts/$expenseId/$receiptId.$fileExt';
-
-        String? onlinePath;
-        try {
-          final bytes = await _receiptFile!.readAsBytes();
-          await _client.storage
-              .from('receipts')
-              .uploadBinary(storagePath, bytes,
-                  fileOptions: FileOptions(
-                    contentType: 'image/$fileExt',
-                    upsert: false,
-                  ));
-          onlinePath = storagePath;
-        } catch (_) {
-          // Upload failed — still save locally, online_path stays null
-        }
-
-        await _client.from('receipt').insert({
-          'receipt_id': receiptId,
-          'expense_id': expenseId,
-          'local_path': _receiptLocalPath,
-          'online_path': onlinePath,
-        });
-      }
+      await _writeChildren(expenseId);
 
       if (mounted) {
         Navigator.pop(context);
@@ -754,13 +858,146 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _generalError = 'Save failed: ${e.toString()}';
+          _generalError = 'Update failed. Please try again.';
         });
       }
     }
   }
 
-  // ── Selection Handlers ─────────────────────────────────────────────────────
+  // ── Shared write helpers ────────────────────────────────────────────────────
+
+  /// Writes a brand-new expense row then all child rows.
+  Future<void> _writeExpense(String expenseId) async {
+    final exchangeRate = _exchangeRate;
+    final totalAmount = _round2(_grandTotal);
+    final convertedAmount =
+        _isSameCurrency ? totalAmount : _round2(_grandTotal * exchangeRate);
+
+    await _client.from('expense').insert({
+      'expense_id': expenseId,
+      'group_id': widget.groupId,
+      'date': _date.toUtc().toIso8601String(),
+      'description': _descCtrl.text.trim(),
+      'category': _category,
+      'total_amount': totalAmount,
+      'currency': _currency,
+      'converted_amount': convertedAmount,
+      'exchange_rate': exchangeRate,
+      'split_method': _splitMethod,
+      'paid_by': _paidByMemberId,
+      if (_incomeTaxCategory != null) 'income_tax_category': _incomeTaxCategory,
+      if (_incomeTaxMemberId != null)
+        'income_tax_member_id': _incomeTaxMemberId,
+    });
+
+    await _writeChildren(expenseId);
+  }
+
+  /// Writes items, taxes, splits and receipt for a given expense_id.
+  /// Used both by [_insert] (via [_writeExpense]) and [_update].
+  Future<void> _writeChildren(String expenseId) async {
+    final exchangeRate = _exchangeRate;
+
+    // Items
+    if (!_useTotal) {
+      for (final item in _items) {
+        final unitPrice = _round2(double.tryParse(item.priceCtrl.text) ?? 0.0);
+        final convertedPrice =
+            _isSameCurrency ? unitPrice : _round2(unitPrice * exchangeRate);
+        await _client.from('item').insert({
+          'item_id': item.id,
+          'expense_id': expenseId,
+          'item_name': item.nameCtrl.text.trim(),
+          'quantity': (double.tryParse(item.qtyCtrl.text) ?? 0.0).toInt(),
+          'unit_price': unitPrice,
+          'converted_price': convertedPrice,
+        });
+      }
+    }
+
+    // Taxes
+    for (final tax in _taxes) {
+      final taxId = _uuid.v4();
+      final rate = double.tryParse(tax.rateCtrl.text) ?? 0.0;
+      final taxAmount = _round2(_itemsSubtotal * rate / 100);
+      final convertedTaxAmt =
+          _isSameCurrency ? taxAmount : _round2(taxAmount * exchangeRate);
+      await _client.from('tax').insert({
+        'tax_id': taxId,
+        'expense_id': expenseId,
+        'tax_name': tax.nameCtrl.text.trim(),
+        'tax_rate': rate,
+        'tax_amount': taxAmount,
+        'converted_tax_amt': convertedTaxAmt,
+      });
+    }
+
+    // Splits
+    for (final split in _splits) {
+      if (_splitMethod == 'equal' || _splitMethod == 'amount') {
+        if (split.included) {
+          final amountOwed =
+              _round2(double.tryParse(split.amountCtrl.text) ?? 0.0);
+          final convertedAmtOwed =
+              _isSameCurrency ? amountOwed : _round2(amountOwed * exchangeRate);
+          await _client.from('split').insert({
+            'split_id': _uuid.v4(),
+            'expense_id': expenseId,
+            'debtor_id': split.memberId,
+            'creditor_id': _paidByMemberId,
+            'amount_owed': amountOwed,
+            'converted_amt_owed': convertedAmtOwed,
+          });
+        }
+      } else if (_splitMethod == 'item' && !_useTotal) {
+        final dynamicShare =
+            _round2(double.tryParse(split.amountCtrl.text) ?? 0.0);
+        if (dynamicShare > 0) {
+          final convertedAmtOwed = _isSameCurrency
+              ? dynamicShare
+              : _round2(dynamicShare * exchangeRate);
+          await _client.from('split').insert({
+            'split_id': _uuid.v4(),
+            'expense_id': expenseId,
+            'debtor_id': split.memberId,
+            'creditor_id': _paidByMemberId,
+            'amount_owed': dynamicShare,
+            'converted_amt_owed': convertedAmtOwed,
+          });
+        }
+      }
+    }
+
+    // Receipt
+    if (_receiptLocalPath != null && _receiptFile != null) {
+      final receiptId = _uuid.v4();
+      final fileExt = _receiptLocalPath!.split('.').last.toLowerCase();
+      final storagePath = 'receipts/$expenseId/$receiptId.$fileExt';
+
+      String? onlinePath;
+      try {
+        final bytes = await _receiptFile!.readAsBytes();
+        await _client.storage.from('receipts').uploadBinary(
+              storagePath,
+              bytes,
+              fileOptions:
+                  FileOptions(contentType: 'image/$fileExt', upsert: false),
+            );
+        onlinePath = storagePath;
+      } catch (_) {
+        // Upload failed — still save locally
+      }
+
+      await _client.from('receipt').insert({
+        'receipt_id': receiptId,
+        'expense_id': expenseId,
+        'local_path': _receiptLocalPath,
+        'online_path': onlinePath,
+      });
+    }
+  }
+
+  // ── Misc handlers ────────────────────────────────────────────────────────────
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
@@ -778,40 +1015,30 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     if (picked != null) setState(() => _date = picked);
   }
 
-  // ── BNM Exchange Rate Fetch ─────────────────────────────────────────────────
-
   Future<void> _fetchExchangeRateFromBnm() async {
     if (_isSameCurrency || _fetchingRate) return;
-
     setState(() => _fetchingRate = true);
-
     try {
       double rate;
       if (widget.baseCurrency == 'MYR') {
-        // Simple path: fetch selected currency → MYR directly.
         rate = await CurrencyApi.fetchMiddleRate(
           currencyCode: _currency,
           date: _date,
         );
       } else {
-        // Cross-rate path: fetch both legs via MYR then divide.
-        // e.g. USD→SGD: (1 USD in MYR) ÷ (1 SGD in MYR)
         rate = await CurrencyApi.fetchCrossRate(
           fromCurrency: _currency,
           toCurrency: widget.baseCurrency,
           date: _date,
         );
       }
-
       if (mounted) {
-        setState(() {
-          _exchangeRateCtrl.text = rate.toStringAsFixed(4);
-        });
+        setState(() => _exchangeRateCtrl.text = rate.toStringAsFixed(4));
         _recalcSplits();
       }
     } on CurrencyApiException catch (e) {
       _showRateFetchMessage(e.message);
-    } catch (e) {
+    } catch (_) {
       _showRateFetchMessage(
           'Something went wrong fetching the rate. Please try again.');
     } finally {
@@ -820,15 +1047,10 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
   }
 
   void _showRateFetchMessage(String message) {
-    // Full technical detail (raw BNM payload, status code, etc.) goes to the
-    // console/logcat — the SnackBar may truncate long messages visually.
     debugPrint('[BNM exchange rate] $message');
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: const Duration(seconds: 6),
-      ),
+      SnackBar(content: Text(message), duration: const Duration(seconds: 6)),
     );
   }
 
@@ -881,7 +1103,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     );
   }
 
-  // ── Build Method ───────────────────────────────────────────────────────────
+  // ── Build ────────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
@@ -922,6 +1144,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                       step: 0,
                       title: 'Fill In The Details',
                       stepLabel: 'Step 1',
+                      isEditing: widget.isEditing,
                       onBack: _goBack,
                       onNext: _goNext,
                       isLast: false,
@@ -933,10 +1156,10 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                       step: 1,
                       title: 'Split The Bill',
                       stepLabel: 'Step 2',
+                      isEditing: widget.isEditing,
                       onBack: _goBack,
                       onNext: _goNext,
                       isLast: false,
-                      // For 'amount' split, error is shown inline below the list
                       error: (_step == 1 && _splitMethod != 'amount')
                           ? _generalError
                           : null,
@@ -947,6 +1170,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                       step: 2,
                       title: 'Income Tax Relief',
                       stepLabel: 'Step 3',
+                      isEditing: widget.isEditing,
                       onBack: _goBack,
                       onNext: _goNext,
                       isLast: true,
@@ -962,6 +1186,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                 step: _step,
                 isLast: _step == 2,
                 saving: _saving,
+                isEditing: widget.isEditing,
                 onBack: _step > 0 ? _goBack : null,
                 onNext: _goNext,
               ),
@@ -972,7 +1197,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     );
   }
 
-  // ── Step 1 Layout View ─────────────────────────────────────────────────────
+  // ── Step 1 ───────────────────────────────────────────────────────────────────
 
   Widget _buildStep1() {
     return Column(
@@ -1240,7 +1465,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     );
   }
 
-  // ── Step 2 Layout View ─────────────────────────────────────────────────────
+  // ── Step 2 ───────────────────────────────────────────────────────────────────
 
   Widget _buildStep2() {
     if (_loadingMembers) {
@@ -1321,7 +1546,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             ],
           ),
         ),
-
         const SizedBox(height: 20),
         _FieldLabel('Split'),
         _Pad(
@@ -1339,15 +1563,12 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             },
           ),
         ),
-
         const SizedBox(height: 16),
-
         _Pad(
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
-              color:
-                  const Color(0xFFE8F5E9), // Light sage green tone background
+              color: const Color(0xFFE8F5E9),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: const Color(0xFFC8E6C9), width: 1),
             ),
@@ -1372,10 +1593,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             ),
           ),
         ),
-
         const SizedBox(height: 16),
-
-        // Dynamic Split Mechanics Allocation Engine View Routing
         if (_splitMethod == 'item' && !_useTotal) ...[
           _buildItemizedSplitMatrix()
         ] else ...[
@@ -1403,7 +1621,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                       onToggle: (val) {
                         setState(() {
                           _splits[i].included = val;
-                          // Clear the manually entered amount when member is deselected
                           if (!val && _splitMethod == 'amount') {
                             _splits[i].amountCtrl.text = '';
                           }
@@ -1437,8 +1654,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
       ],
     );
   }
-
-  // ── Step 2 Dynamic Item Allocation Matrix ──────────────────────────────────
 
   Widget _buildItemizedSplitMatrix() {
     return Column(
@@ -1499,7 +1714,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                         ],
                       ),
                       const Divider(height: 16, thickness: 0.5),
-                      // Loop through members inside this item container block layout
                       for (final s in _splits) ...[
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 4),
@@ -1554,7 +1768,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                     ],
                   ),
                 ),
-                // Validation error labels are positioned cleanly below the gray container card box
                 if (_itemSumErrors.containsKey(item.id))
                   Padding(
                     padding: const EdgeInsets.only(left: 8, top: 4, bottom: 2),
@@ -1570,7 +1783,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             ),
           ),
         ],
-        // Item Allocation Payable Settlement Summaries Dashboard panel display baseline
         const SizedBox(height: 16),
         _FieldLabel('Split Summary (per Person)'),
         _Pad(
@@ -1605,7 +1817,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                               Text(
                                 '≈ ${widget.baseCurrency} ${((double.tryParse(s.amountCtrl.text) ?? 0) * _exchangeRate).toStringAsFixed(2)}',
                                 style: TextStyle(
-                                    color: Colors.white.withOpacity(0.6),
+                                    color: Colors.white.withValues(alpha: 0.6),
                                     fontSize: 10),
                               ),
                           ],
@@ -1621,7 +1833,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     );
   }
 
-  // ── Step 3 Layout View ─────────────────────────────────────────────────────
+  // ── Step 3 ───────────────────────────────────────────────────────────────────
 
   Widget _buildStep3() {
     final bool taxCategoryChosen = _incomeTaxCategory != null;
@@ -1635,8 +1847,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             selectedCode: _incomeTaxCategory,
             onChanged: (code) => setState(() {
               _incomeTaxCategory = code;
-              // When category is cleared back to None, also wipe the claimant
-              // so income_tax_member_id stays NULL in Supabase.
               if (code == null) _incomeTaxMemberId = null;
             }),
           ),
@@ -1691,12 +1901,13 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
   }
 }
 
-// ── Wizard Card Shell Container Layout ────────────────────────────────────────
+// ── Wizard Card Shell ─────────────────────────────────────────────────────────
 
 class _WizardCard extends StatelessWidget {
   final int step;
   final String stepLabel;
   final String title;
+  final bool isEditing;
   final VoidCallback onBack;
   final VoidCallback onNext;
   final bool isLast;
@@ -1709,6 +1920,7 @@ class _WizardCard extends StatelessWidget {
     required this.step,
     required this.stepLabel,
     required this.title,
+    required this.isEditing,
     required this.onBack,
     required this.onNext,
     required this.isLast,
@@ -1757,13 +1969,36 @@ class _WizardCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  stepLabel.toUpperCase(),
-                  style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.primary,
-                      letterSpacing: 0.8),
+                Row(
+                  children: [
+                    Text(
+                      stepLabel.toUpperCase(),
+                      style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primary,
+                          letterSpacing: 0.8),
+                    ),
+                    if (isEditing) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text(
+                          'EDITING',
+                          style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.primary,
+                              letterSpacing: 0.6),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -1794,12 +2029,13 @@ class _WizardCard extends StatelessWidget {
   }
 }
 
-// ── Fixed Navigation Bar Controller panel ────────────────────────────────────
+// ── Bottom Nav Bar ────────────────────────────────────────────────────────────
 
 class _BottomNavBar extends StatelessWidget {
   final int step;
   final bool isLast;
   final bool saving;
+  final bool isEditing;
   final VoidCallback? onBack;
   final VoidCallback onNext;
 
@@ -1807,12 +2043,15 @@ class _BottomNavBar extends StatelessWidget {
     required this.step,
     required this.isLast,
     required this.saving,
+    required this.isEditing,
     this.onBack,
     required this.onNext,
   });
 
   @override
   Widget build(BuildContext context) {
+    final saveLabel = isEditing ? 'Save Changes' : 'Save Record';
+
     return Container(
       color: AppColors.surface,
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -1828,7 +2067,7 @@ class _BottomNavBar extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: onBack != null
                     ? AppColors.surfaceVariant
-                    : AppColors.surfaceVariant.withOpacity(0.4),
+                    : AppColors.surfaceVariant.withValues(alpha: 0.4),
                 border: Border.all(color: AppColors.border, width: 1),
               ),
               child: Icon(
@@ -1859,7 +2098,7 @@ class _BottomNavBar extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          isLast ? 'Save Record' : 'Continue',
+                          isLast ? saveLabel : 'Continue',
                           style: const TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
@@ -1882,7 +2121,7 @@ class _BottomNavBar extends StatelessWidget {
   }
 }
 
-// ── Separation Dividers ──────────────────────────────────────────────────────
+// ── Section Divider ───────────────────────────────────────────────────────────
 
 class _SectionDivider extends StatelessWidget {
   const _SectionDivider();
@@ -1896,7 +2135,7 @@ class _SectionDivider extends StatelessWidget {
   }
 }
 
-// ── Progress Tracker Dots ────────────────────────────────────────────────────
+// ── Step Progress Dots ────────────────────────────────────────────────────────
 
 class _StepDots extends StatelessWidget {
   final int current;
@@ -1957,7 +2196,7 @@ class _StepDots extends StatelessWidget {
   }
 }
 
-// ── Segmented Selection Chips ────────────────────────────────────────────────
+// ── Mode Chip ─────────────────────────────────────────────────────────────────
 
 class _ModeChip extends StatelessWidget {
   final String label;
@@ -1995,7 +2234,7 @@ class _ModeChip extends StatelessWidget {
   }
 }
 
-// ── Itemized Row Widget Module ───────────────────────────────────────────────
+// ── Item Row Widget ───────────────────────────────────────────────────────────
 
 class _ItemRowWidget extends StatelessWidget {
   final _ItemRow row;
@@ -2081,7 +2320,7 @@ class _ItemRowWidget extends StatelessWidget {
                       width: 24,
                       height: 24,
                       decoration: BoxDecoration(
-                          color: AppColors.error.withOpacity(0.10),
+                          color: AppColors.error.withValues(alpha: 0.10),
                           shape: BoxShape.circle),
                       child: const Icon(Icons.remove_rounded,
                           size: 13, color: AppColors.error),
@@ -2112,7 +2351,7 @@ class _ItemRowWidget extends StatelessWidget {
   }
 }
 
-// ── Tax Row Builder Layout Component ─────────────────────────────────────────
+// ── Tax Row Widget ────────────────────────────────────────────────────────────
 
 class _TaxRowWidget extends StatelessWidget {
   final _TaxRow row;
@@ -2186,7 +2425,7 @@ class _TaxRowWidget extends StatelessWidget {
                 width: 24,
                 height: 24,
                 decoration: BoxDecoration(
-                    color: AppColors.error.withOpacity(0.10),
+                    color: AppColors.error.withValues(alpha: 0.10),
                     shape: BoxShape.circle),
                 child: const Icon(Icons.remove_rounded,
                     size: 13, color: AppColors.error),
@@ -2210,7 +2449,7 @@ class _TaxRowWidget extends StatelessWidget {
   }
 }
 
-// ── Subtotal Settlement Summary Block ────────────────────────────────────────
+// ── Totals Block ──────────────────────────────────────────────────────────────
 
 class _TotalsBlock extends StatelessWidget {
   final double itemsSubtotal;
@@ -2220,7 +2459,6 @@ class _TotalsBlock extends StatelessWidget {
   final double grandTotal;
   final String currency;
   final VoidCallback onChanged;
-  // Conversion fields — null when same currency as base
   final double? convertedGrandTotal;
   final String? baseCurrency;
 
@@ -2343,7 +2581,7 @@ class _TotalsBlock extends StatelessWidget {
   }
 }
 
-// ── Split Target Member Layout Tile ──────────────────────────────────────────
+// ── Split Member Tile ─────────────────────────────────────────────────────────
 
 class _SplitMemberTile extends StatelessWidget {
   final _SplitMember split;
@@ -2394,7 +2632,7 @@ class _SplitMemberTile extends StatelessWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: split.included
-                ? AppColors.primary.withOpacity(0.12)
+                ? AppColors.primary.withValues(alpha: 0.12)
                 : AppColors.surfaceVariant,
           ),
           child: Center(
@@ -2486,7 +2724,7 @@ class _SplitMemberTile extends StatelessWidget {
   }
 }
 
-// ── Attachment Document Picker Module ────────────────────────────────────────
+// ── Receipt Picker ────────────────────────────────────────────────────────────
 
 class _ReceiptPicker extends StatelessWidget {
   final File? file;
@@ -2513,10 +2751,10 @@ class _ReceiptPicker extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.symmetric(vertical: 16),
           decoration: BoxDecoration(
-            color: AppColors.primary.withOpacity(0.06),
+            color: AppColors.primary.withValues(alpha: 0.06),
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-                color: AppColors.primary.withOpacity(0.25), width: 1.5),
+                color: AppColors.primary.withValues(alpha: 0.25), width: 1.5),
           ),
           child: Column(
             children: [
@@ -2524,7 +2762,7 @@ class _ReceiptPicker extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                    color: AppColors.primary.withOpacity(0.12),
+                    color: AppColors.primary.withValues(alpha: 0.12),
                     shape: BoxShape.circle),
                 child: const Icon(Icons.upload_rounded,
                     size: 22, color: AppColors.primary),
@@ -2555,7 +2793,7 @@ class _ReceiptPicker extends StatelessWidget {
           width: 38,
           height: 38,
           decoration: BoxDecoration(
-              color: AppColors.primary.withOpacity(0.10),
+              color: AppColors.primary.withValues(alpha: 0.10),
               borderRadius: BorderRadius.circular(10)),
           child: const Icon(Icons.receipt_long_rounded,
               size: 20, color: AppColors.primary),
@@ -2588,7 +2826,7 @@ class _ReceiptPicker extends StatelessWidget {
             width: 28,
             height: 28,
             decoration: BoxDecoration(
-                color: AppColors.error.withOpacity(0.10),
+                color: AppColors.error.withValues(alpha: 0.10),
                 shape: BoxShape.circle),
             child: const Icon(Icons.close_rounded,
                 size: 14, color: AppColors.error),
@@ -2599,7 +2837,7 @@ class _ReceiptPicker extends StatelessWidget {
   }
 }
 
-// ── Generic Atomized Structural Layout Blocks ────────────────────────────────
+// ── Atomic Layout Building Blocks ─────────────────────────────────────────────
 
 class _FieldLabel extends StatelessWidget {
   final String text;
@@ -2693,293 +2931,80 @@ class _ColHeader extends StatelessWidget {
       );
 }
 
-// ── Tax Relief Category Picker ────────────────────────────────────────────────
-
-// Sentinel string used for the "None / Not Applicable" selection when
-// returned from the picker bottom sheet (distinguishes "user picked None"
-// from "user dismissed the sheet without choosing", which returns null).
-const String _kNoneTaxCode = '__none__';
-
-class _TaxReliefPickerField extends StatelessWidget {
-  final String? selectedCode;
-  final ValueChanged<String?> onChanged;
-
-  const _TaxReliefPickerField({
-    required this.selectedCode,
-    required this.onChanged,
-  });
-
-  String _labelFor(String? code) {
-    if (code == null) return 'None / Not Applicable';
-    try {
-      return _kSelectableTaxRelief
-          .firstWhere((e) => e.code == code)
-          .label
-          .trim();
-    } catch (_) {
-      return code;
-    }
-  }
-
-  Future<void> _open(BuildContext context) async {
-    final result = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _TaxReliefPickerSheet(selectedCode: selectedCode),
-    );
-    // null means the sheet was dismissed without a choice — leave as-is.
-    if (result != null) {
-      onChanged(result == _kNoneTaxCode ? null : result);
-    }
-  }
+class _Tile extends StatelessWidget {
+  final Widget child;
+  const _Tile({required this.child});
 
   @override
   Widget build(BuildContext context) {
-    final label = _labelFor(selectedCode);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => _open(context),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: selectedCode == null
-                        ? AppColors.textHint
-                        : AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              const Icon(Icons.keyboard_arrow_down_rounded,
-                  size: 18, color: AppColors.textSecondary),
-            ],
-          ),
-        ),
-      ),
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border)),
+      child: child,
     );
   }
 }
 
-class _TaxReliefPickerSheet extends StatefulWidget {
-  final String? selectedCode;
-  const _TaxReliefPickerSheet({required this.selectedCode});
-
-  @override
-  State<_TaxReliefPickerSheet> createState() => _TaxReliefPickerSheetState();
-}
-
-class _TaxReliefPickerSheetState extends State<_TaxReliefPickerSheet> {
-  final _searchCtrl = TextEditingController();
-  String _query = '';
-
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final query = _query.trim().toLowerCase();
-    final isSearching = query.isNotEmpty;
-    final matchedLeaves = isSearching
-        ? _kSelectableTaxRelief
-            .where((e) => e.label.toLowerCase().contains(query))
-            .toList()
-        : const <_TaxReliefEntry>[];
-
-    return SafeArea(
-      top: false,
-      child: Container(
-        height: MediaQuery.of(context).size.height * 0.82,
-        decoration: const BoxDecoration(
-          color: AppColors.background,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        child: Column(
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: AppColors.border,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Tax Relief Category',
-                  style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: TextField(
-                controller: _searchCtrl,
-                autofocus: false,
-                onChanged: (v) => setState(() => _query = v),
-                style: const TextStyle(fontSize: 13),
-                decoration: InputDecoration(
-                  hintText: 'Search categories',
-                  hintStyle:
-                      const TextStyle(fontSize: 13, color: AppColors.textHint),
-                  prefixIcon: const Icon(Icons.search_rounded,
-                      size: 18, color: AppColors.textSecondary),
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                  filled: true,
-                  fillColor: AppColors.surface,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: AppColors.border),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: AppColors.border),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide:
-                        const BorderSide(color: AppColors.charcoal, width: 1.5),
-                  ),
-                ),
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-                children: [
-                  if (!isSearching)
-                    _TaxPickerTile(
-                      label: 'None / Not Applicable',
-                      selected: widget.selectedCode == null,
-                      onTap: () => Navigator.pop(context, _kNoneTaxCode),
-                    ),
-                  if (isSearching && matchedLeaves.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 40),
-                      child: Center(
-                        child: Text('No matching categories',
-                            style: TextStyle(
-                                fontSize: 13, color: AppColors.textHint)),
-                      ),
-                    ),
-                  if (isSearching)
-                    ...matchedLeaves.map((e) => _TaxPickerTile(
-                          label: e.label.trim(),
-                          selected: widget.selectedCode == e.code,
-                          onTap: () => Navigator.pop(context, e.code),
-                        ))
-                  else
-                    ..._kTaxReliefEntries.map((e) {
-                      if (e.isHeader) {
-                        return Padding(
-                          padding: const EdgeInsets.fromLTRB(10, 16, 10, 6),
-                          child: Text(
-                            e.label.trim(),
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textSecondary,
-                              letterSpacing: 0.4,
-                            ),
-                          ),
-                        );
-                      }
-                      return _TaxPickerTile(
-                        label: e.label.trim(),
-                        selected: widget.selectedCode == e.code,
-                        onTap: () => Navigator.pop(context, e.code),
-                      );
-                    }),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TaxPickerTile extends StatelessWidget {
+class _TotalLine extends StatelessWidget {
   final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _TaxPickerTile({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
+  final String value;
+  const _TotalLine({required this.label, required this.value});
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 2),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            color: selected
-                ? AppColors.charcoal.withOpacity(0.06)
-                : AppColors.surface,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: selected ? AppColors.charcoal : AppColors.border,
-              width: selected ? 1.3 : 1.0,
-            ),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              if (selected)
-                const Icon(Icons.check_circle_rounded,
-                    size: 18, color: AppColors.charcoal),
-            ],
-          ),
-        ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label,
+              style: const TextStyle(
+                  fontSize: 12, color: AppColors.textSecondary)),
+          Text(value,
+              style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.textPrimary)),
+        ],
       ),
     );
   }
 }
 
-// ── Master Input Boxes With Embedded Validation Visual Helpers ────────────────
+class _ErrorBanner extends StatelessWidget {
+  final String message;
+  const _ErrorBanner({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.error.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.error.withValues(alpha: 0.25)),
+      ),
+      child: Row(children: [
+        const Icon(Icons.info_outline_rounded,
+            size: 15, color: AppColors.error),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(message,
+              style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.error,
+                  fontWeight: FontWeight.w500)),
+        ),
+      ]),
+    );
+  }
+}
+
+// ── Field Widgets ─────────────────────────────────────────────────────────────
 
 class _Field extends StatelessWidget {
   final TextEditingController controller;
@@ -3199,75 +3224,282 @@ class _Dropdown<T> extends StatelessWidget {
   }
 }
 
-class _Tile extends StatelessWidget {
-  final Widget child;
-  const _Tile({required this.child});
+// ── Tax Relief Picker ─────────────────────────────────────────────────────────
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border)),
-      child: child,
-    );
+class _TaxReliefPickerField extends StatelessWidget {
+  final String? selectedCode;
+  final ValueChanged<String?> onChanged;
+
+  const _TaxReliefPickerField({
+    required this.selectedCode,
+    required this.onChanged,
+  });
+
+  String _labelFor(String? code) {
+    if (code == null) return 'None / Not Applicable';
+    try {
+      return _kSelectableTaxRelief
+          .firstWhere((e) => e.code == code)
+          .label
+          .trim();
+    } catch (_) {
+      return code;
+    }
   }
-}
 
-class _TotalLine extends StatelessWidget {
-  final String label;
-  final String value;
-  const _TotalLine({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label,
-              style: const TextStyle(
-                  fontSize: 12, color: AppColors.textSecondary)),
-          Text(value,
-              style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.textPrimary)),
-        ],
-      ),
+  Future<void> _open(BuildContext context) async {
+    final result = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _TaxReliefPickerSheet(selectedCode: selectedCode),
     );
+    if (result != null) {
+      onChanged(result == _kNoneTaxCode ? null : result);
+    }
   }
-}
-
-class _ErrorBanner extends StatelessWidget {
-  final String message;
-  const _ErrorBanner({required this.message});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.error.withOpacity(0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.error.withOpacity(0.25)),
-      ),
-      child: Row(children: [
-        const Icon(Icons.info_outline_rounded,
-            size: 15, color: AppColors.error),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(message,
-              style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.error,
-                  fontWeight: FontWeight.w500)),
+    final label = _labelFor(selectedCode);
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _open(context),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: selectedCode == null
+                        ? AppColors.textHint
+                        : AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Icon(Icons.keyboard_arrow_down_rounded,
+                  size: 18, color: AppColors.textSecondary),
+            ],
+          ),
         ),
-      ]),
+      ),
+    );
+  }
+}
+
+class _TaxReliefPickerSheet extends StatefulWidget {
+  final String? selectedCode;
+  const _TaxReliefPickerSheet({required this.selectedCode});
+
+  @override
+  State<_TaxReliefPickerSheet> createState() => _TaxReliefPickerSheetState();
+}
+
+class _TaxReliefPickerSheetState extends State<_TaxReliefPickerSheet> {
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _query.trim().toLowerCase();
+    final isSearching = query.isNotEmpty;
+    final matchedLeaves = isSearching
+        ? _kSelectableTaxRelief
+            .where((e) => e.label.toLowerCase().contains(query))
+            .toList()
+        : const <_TaxReliefEntry>[];
+
+    return SafeArea(
+      top: false,
+      child: Container(
+        height: MediaQuery.of(context).size.height * 0.82,
+        decoration: const BoxDecoration(
+          color: AppColors.background,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: Column(
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.border,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Tax Relief Category',
+                  style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              child: TextField(
+                controller: _searchCtrl,
+                autofocus: false,
+                onChanged: (v) => setState(() => _query = v),
+                style: const TextStyle(fontSize: 13),
+                decoration: InputDecoration(
+                  hintText: 'Search categories',
+                  hintStyle:
+                      const TextStyle(fontSize: 13, color: AppColors.textHint),
+                  prefixIcon: const Icon(Icons.search_rounded,
+                      size: 18, color: AppColors.textSecondary),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                  filled: true,
+                  fillColor: AppColors.surface,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: AppColors.border),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: AppColors.border),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide:
+                        const BorderSide(color: AppColors.charcoal, width: 1.5),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                children: [
+                  if (!isSearching)
+                    _TaxPickerTile(
+                      label: 'None / Not Applicable',
+                      selected: widget.selectedCode == null,
+                      onTap: () => Navigator.pop(context, _kNoneTaxCode),
+                    ),
+                  if (isSearching && matchedLeaves.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 40),
+                      child: Center(
+                        child: Text('No matching categories',
+                            style: TextStyle(
+                                fontSize: 13, color: AppColors.textHint)),
+                      ),
+                    ),
+                  if (isSearching)
+                    ...matchedLeaves.map((e) => _TaxPickerTile(
+                          label: e.label.trim(),
+                          selected: widget.selectedCode == e.code,
+                          onTap: () => Navigator.pop(context, e.code),
+                        ))
+                  else
+                    ..._kTaxReliefEntries.map((e) {
+                      if (e.isHeader) {
+                        return Padding(
+                          padding: const EdgeInsets.fromLTRB(10, 16, 10, 6),
+                          child: Text(
+                            e.label.trim(),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textSecondary,
+                              letterSpacing: 0.4,
+                            ),
+                          ),
+                        );
+                      }
+                      return _TaxPickerTile(
+                        label: e.label.trim(),
+                        selected: widget.selectedCode == e.code,
+                        onTap: () => Navigator.pop(context, e.code),
+                      );
+                    }),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TaxPickerTile extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _TaxPickerTile({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          decoration: BoxDecoration(
+            color: selected
+                ? AppColors.charcoal.withValues(alpha: 0.06)
+                : AppColors.surface,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: selected ? AppColors.charcoal : AppColors.border,
+              width: selected ? 1.3 : 1.0,
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              if (selected)
+                const Icon(Icons.check_circle_rounded,
+                    size: 18, color: AppColors.charcoal),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
