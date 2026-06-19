@@ -1,11 +1,11 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../data/services/currency_api.dart';
+import 'add_expense_sheet.dart';
+import 'expense_form_widgets.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GroupActivityTab
@@ -386,7 +386,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
     final date = DateTime(d.year, d.month, d.day);
     if (date == today) return 'Today';
     if (date == today.subtract(const Duration(days: 1))) return 'Yesterday';
-    return '${_kMonths[d.month - 1]} ${d.day}, ${d.year}';
+    return '${kExpenseMonths[d.month - 1]} ${d.day}, ${d.year}';
   }
 }
 
@@ -507,7 +507,6 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
     if (confirmed != true || !mounted) return;
 
     try {
-      // Delete child rows first (FK constraints)
       await _client.from('split').delete().eq('expense_id', widget.item.id);
       await _client.from('item').delete().eq('expense_id', widget.item.id);
       await _client.from('tax').delete().eq('expense_id', widget.item.id);
@@ -524,30 +523,76 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Delete failed: ${e.toString()}')),
+          const SnackBar(
+              content: Text('Something went wrong. Please try again.')),
         );
       }
     }
   }
 
+  /// Builds an [ExpenseEditSeed] from the loaded detail data and opens
+  /// [AddExpenseSheet] in edit mode — reusing the full 3-step form UI.
   void _openEdit() {
+    final item = widget.item;
+
+    // Map existing splits → SplitSeed
+    final splitSeeds = _splits
+        .map((s) => SplitSeed(
+              memberId: s['debtor_id'] as String,
+              amountOwed: (s['amount_owed'] as num).toDouble(),
+            ))
+        .toList();
+
+    // Map existing items → ItemSeed
+    final itemSeeds = _items
+        .map((i) => ItemSeed(
+              itemId: i['item_id'] as String,
+              name: i['item_name'] as String? ?? '',
+              quantity: (i['quantity'] as num).toDouble(),
+              unitPrice: (i['unit_price'] as num).toDouble(),
+            ))
+        .toList();
+
+    // Map existing taxes → TaxSeed
+    final taxSeeds = _taxes
+        .map((t) => TaxSeed(
+              taxId: t['tax_id'] as String,
+              name: t['tax_name'] as String? ?? '',
+              rate: (t['tax_rate'] as num).toDouble(),
+            ))
+        .toList();
+
+    final seed = ExpenseEditSeed(
+      expenseId: item.id,
+      description: item.description,
+      date: item.date,
+      category: item.category,
+      currency: item.rawCurrency,
+      exchangeRate: item.exchangeRate != 1.0 ? item.exchangeRate : null,
+      useTotal: _items.isEmpty,
+      totalAmount: _items.isEmpty ? item.rawAmount : null,
+      items: itemSeeds,
+      taxes: taxSeeds,
+      paidByMemberId: item.paidById.isEmpty ? null : item.paidById,
+      splitMethod: item.splitMethod,
+      splits: splitSeeds,
+      incomeTaxCategory: item.incomeTaxCategory,
+      incomeTaxMemberId: item.incomeTaxMemberId,
+      receiptLocalPath: _receiptLocalPath,
+    );
+
+    // Close detail sheet first, then open the shared AddExpenseSheet in edit mode
     Navigator.pop(context);
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _EditExpenseSheet(
-        item: widget.item,
+      builder: (_) => AddExpenseSheet(
         groupId: widget.groupId,
         baseCurrency: widget.baseCurrency,
-        memberMap: widget.memberMap,
-        existingItems: _items,
-        existingTaxes: _taxes,
-        existingSplits: _splits,
-        receiptLocalPath: _receiptLocalPath,
-        receiptOnlinePath: _receiptOnlinePath,
-        receiptId: _receiptId,
+        entryType: 'manual',
         onSaved: widget.onUpdated,
+        editSeed: seed,
       ),
     );
   }
@@ -596,9 +641,9 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    // Edit button
+                    // Edit — opens AddExpenseSheet in edit mode
                     IconButton(
-                      onPressed: _openEdit,
+                      onPressed: _loadingDetail ? null : _openEdit,
                       icon: const Icon(Icons.edit_rounded,
                           color: AppColors.primary, size: 20),
                       tooltip: 'Edit',
@@ -606,7 +651,7 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
                       constraints: const BoxConstraints(),
                     ),
                     const SizedBox(width: 12),
-                    // Delete button
+                    // Delete
                     IconButton(
                       onPressed: _confirmDelete,
                       icon: const Icon(Icons.delete_outline_rounded,
@@ -632,16 +677,20 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // Amount block
-                            _DetailAmountBlock(
-                              item: item,
-                              showConverted: showConverted,
-                            ),
-                            const SizedBox(height: 20),
-
                             // Info rows
                             _DetailSection(
                               children: [
+                                _DetailRow(
+                                    label: 'Description',
+                                    value: item.description.isNotEmpty
+                                        ? item.description
+                                        : '—'),
+                                _DetailRow(
+                                  label: 'Amount',
+                                  value: showConverted
+                                      ? '${item.currency} ${item.amount.toStringAsFixed(2)}  (${item.rawCurrency} ${item.rawAmount.toStringAsFixed(2)})'
+                                      : '${item.currency} ${item.amount.toStringAsFixed(2)}',
+                                ),
                                 _DetailRow(
                                     label: 'Date',
                                     value: _formatFullDate(item.date)),
@@ -660,7 +709,8 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
                                 if (item.incomeTaxCategory != null)
                                   _DetailRow(
                                       label: 'Tax relief',
-                                      value: item.incomeTaxCategory!),
+                                      value: _taxReliefLabel(
+                                          item.incomeTaxCategory!)),
                               ],
                             ),
                             const SizedBox(height: 20),
@@ -752,7 +802,7 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
   }
 
   String _formatFullDate(DateTime d) {
-    return '${_kMonths[d.month - 1]} ${d.day}, ${d.year}';
+    return '${kExpenseMonths[d.month - 1]} ${d.day}, ${d.year}';
   }
 
   String _splitLabel(String method) {
@@ -767,1366 +817,19 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
         return method;
     }
   }
-}
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Edit Expense Sheet
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _EditExpenseSheet extends StatefulWidget {
-  final _FeedItem item;
-  final String groupId;
-  final String baseCurrency;
-  final Map<String, String> memberMap;
-  final List<Map<String, dynamic>> existingItems;
-  final List<Map<String, dynamic>> existingTaxes;
-  final List<Map<String, dynamic>> existingSplits;
-  final String? receiptLocalPath;
-  final String? receiptOnlinePath;
-  final String? receiptId;
-  final VoidCallback onSaved;
-
-  const _EditExpenseSheet({
-    required this.item,
-    required this.groupId,
-    required this.baseCurrency,
-    required this.memberMap,
-    required this.existingItems,
-    required this.existingTaxes,
-    required this.existingSplits,
-    required this.receiptLocalPath,
-    required this.receiptOnlinePath,
-    required this.receiptId,
-    required this.onSaved,
-  });
-
-  @override
-  State<_EditExpenseSheet> createState() => _EditExpenseSheetState();
-}
-
-class _EditExpenseSheetState extends State<_EditExpenseSheet> {
-  final _client = Supabase.instance.client;
-
-  final _descCtrl = TextEditingController();
-  final _totalAmountCtrl = TextEditingController();
-  final _exchangeRateCtrl = TextEditingController();
-  DateTime _date = DateTime.now();
-  String _category = 'Food & Beverages';
-  String _currency = 'MYR';
-
-  bool _useTotal = false;
-  List<_EditItemRow> _items = [];
-  List<_EditTaxRow> _taxes = [];
-
-  String? _paidByMemberId;
-  String _splitMethod = 'equal';
-  List<_EditSplitMember> _splits = [];
-
-  String? _incomeTaxCategory;
-  String? _incomeTaxMemberId;
-
-  File? _newReceiptFile;
-  String? _newReceiptLocalPath;
-  bool _removeReceipt = false;
-
-  bool _saving = false;
-  bool _fetchingRate = false;
-  String? _generalError;
-  String? _descError;
-  String? _amountError;
-  String? _paidByError;
-
-  bool get _isSameCurrency => _currency == widget.baseCurrency;
-  double get _exchangeRate =>
-      _isSameCurrency ? 1.0 : (double.tryParse(_exchangeRateCtrl.text) ?? 1.0);
-  double get _itemsSubtotal {
-    if (_useTotal) return double.tryParse(_totalAmountCtrl.text) ?? 0;
-    return _items.fold(0.0, (s, r) => s + r.subtotal);
-  }
-
-  double get _taxesTotal {
-    final base = _itemsSubtotal;
-    return _taxes.fold(0.0, (s, t) {
-      final rate = double.tryParse(t.rateCtrl.text) ?? 0;
-      return s + base * rate / 100;
-    });
-  }
-
-  double get _grandTotal => _itemsSubtotal + _taxesTotal;
-
-  @override
-  void initState() {
-    super.initState();
-    final it = widget.item;
-    _descCtrl.text = it.description;
-    _date = it.date;
-    _category = it.category;
-    _currency = it.rawCurrency;
-    _paidByMemberId = it.paidById.isEmpty ? null : it.paidById;
-    _splitMethod = it.splitMethod;
-    _incomeTaxCategory = it.incomeTaxCategory;
-    _incomeTaxMemberId = it.incomeTaxMemberId;
-    _exchangeRateCtrl.text =
-        it.exchangeRate != 1.0 ? it.exchangeRate.toStringAsFixed(4) : '';
-
-    // Populate items or total
-    if (widget.existingItems.isEmpty) {
-      _useTotal = true;
-      _totalAmountCtrl.text = it.rawAmount.toStringAsFixed(2);
-    } else {
-      _useTotal = false;
-      _items = widget.existingItems
-          .map((i) => _EditItemRow(
-                id: i['item_id'] as String,
-                name: i['item_name'] as String? ?? '',
-                qty: (i['quantity'] as int? ?? 1).toString(),
-                price: (i['unit_price'] as num).toStringAsFixed(2),
-              ))
-          .toList();
-    }
-
-    // Taxes
-    _taxes = widget.existingTaxes
-        .map((t) => _EditTaxRow(
-              id: t['tax_id'] as String,
-              name: t['tax_name'] as String? ?? '',
-              rate: (t['tax_rate'] as num).toStringAsFixed(1),
-            ))
-        .toList();
-
-    // Splits from existing
-    _splits = widget.memberMap.entries.map((e) {
-      final existing = widget.existingSplits
-          .where((s) => s['debtor_id'] == e.key)
-          .firstOrNull;
-      return _EditSplitMember(
-        memberId: e.key,
-        displayName: e.value,
-        included: existing != null,
-        amount: existing != null
-            ? (existing['amount_owed'] as num).toStringAsFixed(2)
-            : '',
-      );
-    }).toList();
-  }
-
-  @override
-  void dispose() {
-    _descCtrl.dispose();
-    _totalAmountCtrl.dispose();
-    _exchangeRateCtrl.dispose();
-    for (final i in _items) i.dispose();
-    for (final t in _taxes) t.dispose();
-    for (final s in _splits) s.dispose();
-    super.dispose();
-  }
-
-  void _recalcSplits() {
-    if (_splitMethod == 'equal') {
-      final included = _splits.where((s) => s.included).toList();
-      if (included.isEmpty) return;
-      final perHead = _grandTotal / included.length;
-      for (final s in _splits) {
-        s.amountCtrl.text = s.included ? perHead.toStringAsFixed(2) : '';
-      }
-    }
-    if (mounted) setState(() {});
-  }
-
-  double _round2(double v) => double.parse(v.toStringAsFixed(2));
-
-  Future<void> _pickDate() async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _date,
-      firstDate: DateTime(2020),
-      lastDate: DateTime.now(),
-      builder: (ctx, child) => Theme(
-        data: Theme.of(ctx).copyWith(
-          colorScheme: const ColorScheme.light(primary: AppColors.primary),
-        ),
-        child: child!,
-      ),
-    );
-    if (picked != null) setState(() => _date = picked);
-  }
-
-  Future<void> _fetchRate() async {
-    if (_isSameCurrency || _fetchingRate) return;
-    setState(() => _fetchingRate = true);
-    try {
-      double rate;
-      if (widget.baseCurrency == 'MYR') {
-        rate = await CurrencyApi.fetchMiddleRate(
-            currencyCode: _currency, date: _date);
-      } else {
-        rate = await CurrencyApi.fetchCrossRate(
-            fromCurrency: _currency,
-            toCurrency: widget.baseCurrency,
-            date: _date);
-      }
-      if (mounted) {
-        setState(() => _exchangeRateCtrl.text = rate.toStringAsFixed(4));
-        _recalcSplits();
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('Could not fetch exchange rate. Enter manually.')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _fetchingRate = false);
-    }
-  }
-
-  Future<void> _pickReceipt() async {
-    final picker = ImagePicker();
-    final file =
-        await picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
-    if (file != null && mounted) {
-      setState(() {
-        _newReceiptFile = File(file.path);
-        _newReceiptLocalPath = file.path;
-        _removeReceipt = false;
-      });
-    }
-  }
-
-  bool _validate() {
-    bool ok = true;
-    _descError = null;
-    _amountError = null;
-    _paidByError = null;
-    _generalError = null;
-
-    if (_descCtrl.text.trim().isEmpty) {
-      _descError = 'Description is required';
-      ok = false;
-    }
-    if (_useTotal) {
-      final v = double.tryParse(_totalAmountCtrl.text) ?? 0;
-      if (v <= 0) {
-        _amountError = 'Enter a valid amount';
-        ok = false;
-      }
-    } else if (_items.isEmpty) {
-      _amountError = 'Add at least one item';
-      ok = false;
-    }
-    if (_paidByMemberId == null) {
-      _paidByError = 'Please specify who paid';
-      ok = false;
-    }
-
-    if (_splitMethod == 'amount') {
-      double totalAssigned = 0;
-      for (final s in _splits) {
-        if (s.included)
-          totalAssigned += double.tryParse(s.amountCtrl.text) ?? 0;
-      }
-      final diff = _grandTotal - totalAssigned;
-      if (diff.abs() > 0.02) {
-        _generalError = diff > 0
-            ? '$_currency ${diff.toStringAsFixed(2)} left to assign'
-            : '$_currency ${(-diff).toStringAsFixed(2)} too much assigned';
-        ok = false;
-      }
-    }
-
-    setState(() {});
-    return ok;
-  }
-
-  Future<void> _save() async {
-    if (!_validate()) return;
-    setState(() {
-      _saving = true;
-      _generalError = null;
-    });
-
-    try {
-      final expenseId = widget.item.id;
-      final totalAmount = _round2(_grandTotal);
-      final convertedAmount =
-          _isSameCurrency ? totalAmount : _round2(_grandTotal * _exchangeRate);
-
-      // ── Update expense ────────────────────────────────────────────────────
-      await _client.from('expense').update({
-        'date': _date.toUtc().toIso8601String(),
-        'description': _descCtrl.text.trim(),
-        'category': _category,
-        'total_amount': totalAmount,
-        'currency': _currency,
-        'converted_amount': convertedAmount,
-        'exchange_rate': _exchangeRate,
-        'split_method': _splitMethod,
-        'paid_by': _paidByMemberId,
-        'income_tax_category': _incomeTaxCategory,
-        'income_tax_member_id': _incomeTaxMemberId,
-      }).eq('expense_id', expenseId);
-
-      // ── Items: delete then re-insert ──────────────────────────────────────
-      await _client.from('item').delete().eq('expense_id', expenseId);
-      if (!_useTotal) {
-        for (final item in _items) {
-          final unitPrice =
-              _round2(double.tryParse(item.priceCtrl.text) ?? 0.0);
-          final convertedPrice =
-              _isSameCurrency ? unitPrice : _round2(unitPrice * _exchangeRate);
-          await _client.from('item').insert({
-            'item_id': item.id,
-            'expense_id': expenseId,
-            'item_name': item.nameCtrl.text.trim(),
-            'quantity': (double.tryParse(item.qtyCtrl.text) ?? 1.0).round(),
-            'unit_price': unitPrice,
-            'converted_price': convertedPrice,
-          });
-        }
-      }
-
-      // ── Taxes: delete then re-insert ──────────────────────────────────────
-      await _client.from('tax').delete().eq('expense_id', expenseId);
-      for (final tax in _taxes) {
-        final rate = double.tryParse(tax.rateCtrl.text) ?? 0.0;
-        final taxAmount = _round2(_itemsSubtotal * rate / 100);
-        final convertedTaxAmt =
-            _isSameCurrency ? taxAmount : _round2(taxAmount * _exchangeRate);
-        await _client.from('tax').insert({
-          'expense_id': expenseId,
-          'tax_name': tax.nameCtrl.text.trim(),
-          'tax_rate': rate,
-          'tax_amount': taxAmount,
-          'converted_tax_amt': convertedTaxAmt,
-        });
-      }
-
-      // ── Splits: delete then re-insert ─────────────────────────────────────
-      await _client.from('split').delete().eq('expense_id', expenseId);
-      for (final s in _splits) {
-        if (!s.included) continue;
-        final amountOwed = _round2(double.tryParse(s.amountCtrl.text) ?? 0.0);
-        if (amountOwed <= 0) continue;
-        final convertedAmtOwed =
-            _isSameCurrency ? amountOwed : _round2(amountOwed * _exchangeRate);
-        await _client.from('split').insert({
-          'expense_id': expenseId,
-          'debtor_id': s.memberId,
-          'creditor_id': _paidByMemberId,
-          'amount_owed': amountOwed,
-          'converted_amt_owed': convertedAmtOwed,
-        });
-      }
-
-      // ── Receipt handling ──────────────────────────────────────────────────
-      if (_removeReceipt && widget.receiptId != null) {
-        await _client
-            .from('receipt')
-            .delete()
-            .eq('receipt_id', widget.receiptId!);
-      }
-      if (_newReceiptFile != null && _newReceiptLocalPath != null) {
-        // Remove old receipt if exists
-        if (widget.receiptId != null) {
-          await _client
-              .from('receipt')
-              .delete()
-              .eq('receipt_id', widget.receiptId!);
-        }
-        final fileExt = _newReceiptLocalPath!.split('.').last.toLowerCase();
-        final storagePath =
-            'receipts/$expenseId/${DateTime.now().millisecondsSinceEpoch}.$fileExt';
-        String? onlinePath;
-        try {
-          final bytes = await _newReceiptFile!.readAsBytes();
-          await _client.storage.from('receipts').uploadBinary(
-              storagePath, bytes,
-              fileOptions:
-                  FileOptions(contentType: 'image/$fileExt', upsert: false));
-          onlinePath = storagePath;
-        } catch (_) {}
-        await _client.from('receipt').insert({
-          'expense_id': expenseId,
-          'local_path': _newReceiptLocalPath,
-          'online_path': onlinePath,
-        });
-      }
-
-      if (mounted) {
-        Navigator.pop(context);
-        widget.onSaved();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Expense updated')),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _saving = false;
-          _generalError = 'Save failed: ${e.toString()}';
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final safeBottom = MediaQuery.of(context).padding.bottom;
-
-    return Container(
-      margin: EdgeInsets.fromLTRB(12, 60, 12, 12 + safeBottom),
-      decoration: BoxDecoration(
-        color: AppColors.background,
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(24),
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          body: Column(
-            children: [
-              // ── Header ────────────────────────────────────────────────────
-              Container(
-                color: AppColors.surface,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                child: Row(
-                  children: [
-                    GestureDetector(
-                      onTap: () => Navigator.pop(context),
-                      child: const Icon(Icons.close_rounded,
-                          color: AppColors.textSecondary, size: 22),
-                    ),
-                    const SizedBox(width: 12),
-                    const Expanded(
-                      child: Text(
-                        'Edit Expense',
-                        style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary),
-                      ),
-                    ),
-                    if (_saving)
-                      const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: AppColors.primary))
-                    else
-                      GestureDetector(
-                        onTap: _save,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: const Text('Save',
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white)),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-
-              const Divider(height: 1, color: AppColors.border),
-
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_generalError != null) ...[
-                        _ErrorBanner(message: _generalError!),
-                        const SizedBox(height: 12),
-                      ],
-
-                      // Description
-                      _FieldLabel(label: 'Description'),
-                      const SizedBox(height: 6),
-                      _OutlineField(
-                        controller: _descCtrl,
-                        hint: 'What was this expense for?',
-                        errorText: _descError,
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Date & Category row
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _FieldLabel(label: 'Date'),
-                                const SizedBox(height: 6),
-                                _TappableTile(
-                                  onTap: _pickDate,
-                                  child: Row(
-                                    children: [
-                                      const Icon(Icons.calendar_today_rounded,
-                                          size: 14,
-                                          color: AppColors.textSecondary),
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        '${_kMonths[_date.month - 1]} ${_date.day}, ${_date.year}',
-                                        style: const TextStyle(
-                                            fontSize: 13,
-                                            color: AppColors.textPrimary),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _FieldLabel(label: 'Category'),
-                                const SizedBox(height: 6),
-                                _EditDropdown<String>(
-                                  value: _category,
-                                  items: _kCategories,
-                                  labelOf: (v) => v,
-                                  onChanged: (v) => setState(
-                                      () => _category = v ?? _category),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Currency
-                      Row(
-                        children: [
-                          Expanded(
-                            flex: 2,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _FieldLabel(label: 'Currency'),
-                                const SizedBox(height: 6),
-                                _EditDropdown<String>(
-                                  value: _currency,
-                                  items: _kCurrencies,
-                                  labelOf: (v) => v,
-                                  onChanged: (v) {
-                                    setState(() => _currency = v ?? _currency);
-                                    _recalcSplits();
-                                  },
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (!_isSameCurrency) ...[
-                            const SizedBox(width: 12),
-                            Expanded(
-                              flex: 3,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _FieldLabel(
-                                      label:
-                                          'Rate (1 $_currency → ${widget.baseCurrency})'),
-                                  const SizedBox(height: 6),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: _OutlineField(
-                                          controller: _exchangeRateCtrl,
-                                          hint: '0.0000',
-                                          keyboardType: const TextInputType
-                                              .numberWithOptions(decimal: true),
-                                          onChanged: (_) => _recalcSplits(),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      GestureDetector(
-                                        onTap: _fetchRate,
-                                        child: _fetchingRate
-                                            ? const SizedBox(
-                                                width: 20,
-                                                height: 20,
-                                                child:
-                                                    CircularProgressIndicator(
-                                                        strokeWidth: 2,
-                                                        color:
-                                                            AppColors.primary))
-                                            : Container(
-                                                padding:
-                                                    const EdgeInsets.all(10),
-                                                decoration: BoxDecoration(
-                                                  color: AppColors.primary
-                                                      .withValues(alpha: 0.1),
-                                                  borderRadius:
-                                                      BorderRadius.circular(10),
-                                                ),
-                                                child: const Icon(
-                                                    Icons.sync_rounded,
-                                                    size: 16,
-                                                    color: AppColors.primary),
-                                              ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 16),
-
-                      // Amount mode toggle
-                      Row(
-                        children: [
-                          _FieldLabel(label: 'Items'),
-                          const Spacer(),
-                          GestureDetector(
-                            onTap: () => setState(() => _useTotal = !_useTotal),
-                            child: Text(
-                              _useTotal
-                                  ? 'Switch to itemised'
-                                  : 'Enter total instead',
-                              style: const TextStyle(
-                                  fontSize: 12,
-                                  color: AppColors.primary,
-                                  fontWeight: FontWeight.w500),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-
-                      if (_useTotal)
-                        _OutlineField(
-                          controller: _totalAmountCtrl,
-                          hint: '0.00',
-                          prefixText: '$_currency ',
-                          keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true),
-                          errorText: _amountError,
-                          onChanged: (_) => _recalcSplits(),
-                        )
-                      else ...[
-                        ..._items.asMap().entries.map((e) => Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: _EditItemRowWidget(
-                                row: e.value,
-                                currency: _currency,
-                                onRemove: () => setState(() {
-                                  _items[e.key].dispose();
-                                  _items.removeAt(e.key);
-                                  _recalcSplits();
-                                }),
-                                onChanged: () => _recalcSplits(),
-                              ),
-                            )),
-                        TextButton.icon(
-                          onPressed: () {
-                            setState(() {
-                              _items.add(_EditItemRow.empty());
-                              _recalcSplits();
-                            });
-                          },
-                          icon: const Icon(Icons.add_rounded,
-                              size: 16, color: AppColors.primary),
-                          label: const Text('Add item',
-                              style: TextStyle(
-                                  fontSize: 13, color: AppColors.primary)),
-                          style: TextButton.styleFrom(
-                              padding: EdgeInsets.zero,
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                        ),
-                      ],
-                      const SizedBox(height: 16),
-
-                      // Taxes
-                      _FieldLabel(label: 'Taxes'),
-                      const SizedBox(height: 8),
-                      ..._taxes.asMap().entries.map((e) => Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: _EditTaxRowWidget(
-                              row: e.value,
-                              onRemove: () => setState(() {
-                                _taxes[e.key].dispose();
-                                _taxes.removeAt(e.key);
-                                _recalcSplits();
-                              }),
-                              onChanged: () => _recalcSplits(),
-                            ),
-                          )),
-                      TextButton.icon(
-                        onPressed: () {
-                          setState(() {
-                            _taxes.add(_EditTaxRow.empty());
-                          });
-                        },
-                        icon: const Icon(Icons.add_rounded,
-                            size: 16, color: AppColors.primary),
-                        label: const Text('Add tax',
-                            style: TextStyle(
-                                fontSize: 13, color: AppColors.primary)),
-                        style: TextButton.styleFrom(
-                            padding: EdgeInsets.zero,
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap),
-                      ),
-
-                      const SizedBox(height: 16),
-
-                      // Grand total display
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.06),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                              color: AppColors.primary.withValues(alpha: 0.15)),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            const Text('Total',
-                                style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.textPrimary)),
-                            Text(
-                              '$_currency ${_grandTotal.toStringAsFixed(2)}',
-                              style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.primary),
-                            ),
-                          ],
-                        ),
-                      ),
-
-                      const SizedBox(height: 20),
-
-                      // Paid by
-                      _FieldLabel(label: 'Paid by'),
-                      const SizedBox(height: 6),
-                      _EditDropdown<String>(
-                        value: _paidByMemberId,
-                        items: widget.memberMap.keys.toList(),
-                        labelOf: (k) => widget.memberMap[k] ?? k,
-                        hint: 'Select member',
-                        onChanged: (v) => setState(() {
-                          _paidByMemberId = v;
-                          _recalcSplits();
-                        }),
-                      ),
-                      if (_paidByError != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4, left: 4),
-                          child: Text(_paidByError!,
-                              style: const TextStyle(
-                                  fontSize: 11, color: AppColors.error)),
-                        ),
-                      const SizedBox(height: 16),
-
-                      // Split method
-                      _FieldLabel(label: 'Split method'),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          _SplitMethodChip(
-                              label: 'Equally',
-                              selected: _splitMethod == 'equal',
-                              onTap: () => setState(() {
-                                    _splitMethod = 'equal';
-                                    _recalcSplits();
-                                  })),
-                          const SizedBox(width: 8),
-                          _SplitMethodChip(
-                              label: 'By Amount',
-                              selected: _splitMethod == 'amount',
-                              onTap: () =>
-                                  setState(() => _splitMethod = 'amount')),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-
-                      // Split members
-                      ..._splits.map((s) => Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: _SplitMemberTile(
-                              member: s,
-                              currency: _currency,
-                              showAmountField: _splitMethod == 'amount',
-                              onChanged: () => setState(() {}),
-                            ),
-                          )),
-
-                      const SizedBox(height: 16),
-
-                      // Receipt
-                      _FieldLabel(label: 'Receipt'),
-                      const SizedBox(height: 8),
-                      _EditReceiptSection(
-                        existingLocalPath: widget.receiptLocalPath,
-                        existingOnlinePath: widget.receiptOnlinePath,
-                        newFile: _newReceiptFile,
-                        removed: _removeReceipt,
-                        onPick: _pickReceipt,
-                        onRemove: () => setState(() {
-                          _removeReceipt = true;
-                          _newReceiptFile = null;
-                          _newReceiptLocalPath = null;
-                        }),
-                        client: _client,
-                      ),
-
-                      const SizedBox(height: 24),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Edit helpers (local data rows)
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _EditItemRow {
-  final String id;
-  final TextEditingController nameCtrl;
-  final TextEditingController qtyCtrl;
-  final TextEditingController priceCtrl;
-
-  _EditItemRow({
-    required this.id,
-    required String name,
-    required String qty,
-    required String price,
-  })  : nameCtrl = TextEditingController(text: name),
-        qtyCtrl = TextEditingController(text: qty),
-        priceCtrl = TextEditingController(text: price);
-
-  factory _EditItemRow.empty() => _EditItemRow(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
-      name: '',
-      qty: '',
-      price: '');
-
-  double get subtotal {
-    final q = double.tryParse(qtyCtrl.text) ?? 0;
-    final p = double.tryParse(priceCtrl.text) ?? 0;
-    return q * p;
-  }
-
-  void dispose() {
-    nameCtrl.dispose();
-    qtyCtrl.dispose();
-    priceCtrl.dispose();
-  }
-}
-
-class _EditTaxRow {
-  final String id;
-  final TextEditingController nameCtrl;
-  final TextEditingController rateCtrl;
-
-  _EditTaxRow({
-    required this.id,
-    required String name,
-    required String rate,
-  })  : nameCtrl = TextEditingController(text: name),
-        rateCtrl = TextEditingController(text: rate);
-
-  factory _EditTaxRow.empty() => _EditTaxRow(
-      id: DateTime.now().millisecondsSinceEpoch.toString(), name: '', rate: '');
-
-  void dispose() {
-    nameCtrl.dispose();
-    rateCtrl.dispose();
-  }
-}
-
-class _EditSplitMember {
-  final String memberId;
-  final String displayName;
-  bool included;
-  final TextEditingController amountCtrl;
-
-  _EditSplitMember({
-    required this.memberId,
-    required this.displayName,
-    this.included = true,
-    String amount = '',
-  }) : amountCtrl = TextEditingController(text: amount);
-
-  void dispose() => amountCtrl.dispose();
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Small reusable edit widgets
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _EditItemRowWidget extends StatelessWidget {
-  final _EditItemRow row;
-  final String currency;
-  final VoidCallback onRemove;
-  final VoidCallback onChanged;
-
-  const _EditItemRowWidget({
-    required this.row,
-    required this.currency,
-    required this.onRemove,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                flex: 3,
-                child: _SmallField(
-                    controller: row.nameCtrl,
-                    hint: 'Item name',
-                    onChanged: (_) => onChanged()),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _SmallField(
-                    controller: row.qtyCtrl,
-                    hint: 'Qty',
-                    keyboardType: TextInputType.number,
-                    onChanged: (_) => onChanged()),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _SmallField(
-                    controller: row.priceCtrl,
-                    hint: 'Price',
-                    keyboardType:
-                        const TextInputType.numberWithOptions(decimal: true),
-                    onChanged: (_) => onChanged()),
-              ),
-              const SizedBox(width: 4),
-              GestureDetector(
-                onTap: onRemove,
-                child: const Padding(
-                  padding: EdgeInsets.all(4),
-                  child: Icon(Icons.remove_circle_outline_rounded,
-                      size: 18, color: AppColors.error),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _EditTaxRowWidget extends StatelessWidget {
-  final _EditTaxRow row;
-  final VoidCallback onRemove;
-  final VoidCallback onChanged;
-
-  const _EditTaxRowWidget({
-    required this.row,
-    required this.onRemove,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 3,
-            child: _SmallField(
-                controller: row.nameCtrl,
-                hint: 'Tax name',
-                onChanged: (_) => onChanged()),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: _SmallField(
-                controller: row.rateCtrl,
-                hint: '0%',
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                onChanged: (_) => onChanged()),
-          ),
-          const SizedBox(width: 4),
-          GestureDetector(
-            onTap: onRemove,
-            child: const Padding(
-              padding: EdgeInsets.all(4),
-              child: Icon(Icons.remove_circle_outline_rounded,
-                  size: 18, color: AppColors.error),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SplitMemberTile extends StatefulWidget {
-  final _EditSplitMember member;
-  final String currency;
-  final bool showAmountField;
-  final VoidCallback onChanged;
-
-  const _SplitMemberTile({
-    required this.member,
-    required this.currency,
-    required this.showAmountField,
-    required this.onChanged,
-  });
-
-  @override
-  State<_SplitMemberTile> createState() => _SplitMemberTileState();
-}
-
-class _SplitMemberTileState extends State<_SplitMemberTile> {
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        children: [
-          Checkbox(
-            value: widget.member.included,
-            onChanged: (v) {
-              setState(() => widget.member.included = v ?? false);
-              widget.onChanged();
-            },
-            activeColor: AppColors.primary,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            visualDensity: VisualDensity.compact,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(widget.member.displayName,
-                style: const TextStyle(
-                    fontSize: 13, color: AppColors.textPrimary)),
-          ),
-          if (widget.showAmountField && widget.member.included)
-            SizedBox(
-              width: 90,
-              child: _SmallField(
-                controller: widget.member.amountCtrl,
-                hint: '0.00',
-                prefixText: '${widget.currency} ',
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                onChanged: (_) => widget.onChanged(),
-              ),
-            )
-          else if (!widget.showAmountField && widget.member.included)
-            Text(
-              '${widget.currency} ${widget.member.amountCtrl.text.isEmpty ? '—' : widget.member.amountCtrl.text}',
-              style:
-                  const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SplitMethodChip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _SplitMethodChip(
-      {required this.label, required this.selected, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.primary : AppColors.surface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-              color: selected ? AppColors.primary : AppColors.border),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: selected ? Colors.white : AppColors.textSecondary),
-        ),
-      ),
-    );
-  }
-}
-
-class _EditReceiptSection extends StatelessWidget {
-  final String? existingLocalPath;
-  final String? existingOnlinePath;
-  final File? newFile;
-  final bool removed;
-  final VoidCallback onPick;
-  final VoidCallback onRemove;
-  final SupabaseClient client;
-
-  const _EditReceiptSection({
-    required this.existingLocalPath,
-    required this.existingOnlinePath,
-    required this.newFile,
-    required this.removed,
-    required this.onPick,
-    required this.onRemove,
-    required this.client,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final hasExisting =
-        !removed && (existingLocalPath != null || existingOnlinePath != null);
-    final showNew = newFile != null;
-
-    if (showNew) {
-      return _ReceiptThumb(file: newFile!, onRemove: onRemove);
-    }
-    if (hasExisting) {
-      return _ExistingReceiptThumb(
-        localPath: existingLocalPath,
-        onlinePath: existingOnlinePath,
-        onRemove: onRemove,
-        client: client,
-      );
-    }
-    return GestureDetector(
-      onTap: onPick,
-      child: Container(
-        height: 52,
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppColors.border, style: BorderStyle.solid),
-        ),
-        child: const Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.add_photo_alternate_rounded,
-                size: 18, color: AppColors.textHint),
-            SizedBox(width: 8),
-            Text('Attach receipt',
-                style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ReceiptThumb extends StatelessWidget {
-  final File file;
-  final VoidCallback onRemove;
-
-  const _ReceiptThumb({required this.file, required this.onRemove});
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: Image.file(file,
-              height: 80, width: double.infinity, fit: BoxFit.cover),
-        ),
-        Positioned(
-          top: 4,
-          right: 4,
-          child: GestureDetector(
-            onTap: onRemove,
-            child: Container(
-              decoration: const BoxDecoration(
-                  color: Colors.black54, shape: BoxShape.circle),
-              padding: const EdgeInsets.all(4),
-              child: const Icon(Icons.close_rounded,
-                  size: 14, color: Colors.white),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _ExistingReceiptThumb extends StatelessWidget {
-  final String? localPath;
-  final String? onlinePath;
-  final VoidCallback onRemove;
-  final SupabaseClient client;
-
-  const _ExistingReceiptThumb({
-    required this.localPath,
-    required this.onlinePath,
-    required this.onRemove,
-    required this.client,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    Widget image;
-    if (localPath != null && File(localPath!).existsSync()) {
-      image = Image.file(File(localPath!),
-          height: 80, width: double.infinity, fit: BoxFit.cover);
-    } else if (onlinePath != null) {
-      final url = client.storage.from('receipts').getPublicUrl(onlinePath!);
-      image = Image.network(url,
-          height: 80,
-          width: double.infinity,
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => const SizedBox(
-              height: 80,
-              child: Center(
-                  child: Icon(Icons.broken_image_rounded,
-                      color: AppColors.textHint))));
-    } else {
-      image = const SizedBox(
-          height: 80,
-          child: Center(
-              child: Icon(Icons.image_not_supported_rounded,
-                  color: AppColors.textHint)));
-    }
-
-    return Stack(
-      children: [
-        ClipRRect(borderRadius: BorderRadius.circular(10), child: image),
-        Positioned(
-          top: 4,
-          right: 4,
-          child: GestureDetector(
-            onTap: onRemove,
-            child: Container(
-              decoration: const BoxDecoration(
-                  color: Colors.black54, shape: BoxShape.circle),
-              padding: const EdgeInsets.all(4),
-              child: const Icon(Icons.close_rounded,
-                  size: 14, color: Colors.white),
-            ),
-          ),
-        ),
-      ],
-    );
+  /// Resolves a stored tax relief code (e.g. "7.4") to its readable label
+  /// (e.g. "7.4 – Equipment") via kTaxReliefEntries. Falls back to the raw
+  /// code if it isn't found.
+  String _taxReliefLabel(String code) {
+    final entry = kTaxReliefEntries.where((e) => e.code == code).firstOrNull;
+    return entry != null ? entry.label.trim() : code;
   }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Detail sheet sub-widgets
 // ─────────────────────────────────────────────────────────────────────────────
-
-class _DetailAmountBlock extends StatelessWidget {
-  final _FeedItem item;
-  final bool showConverted;
-
-  const _DetailAmountBlock({required this.item, required this.showConverted});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.primary.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.primary.withValues(alpha: 0.14)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppColors.primary.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(item.category,
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.primary)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            '${item.currency} ${item.amount.toStringAsFixed(2)}',
-            style: const TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.w800,
-                color: AppColors.textPrimary),
-          ),
-          if (showConverted)
-            Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                '${item.rawCurrency} ${item.rawAmount.toStringAsFixed(2)}',
-                style: const TextStyle(
-                    fontSize: 13, color: AppColors.textSecondary),
-              ),
-            ),
-          const SizedBox(height: 8),
-          Text(
-            'Paid by ${item.paidBy}',
-            style:
-                const TextStyle(fontSize: 13, color: AppColors.textSecondary),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 class _DetailSection extends StatelessWidget {
   final List<Widget> children;
@@ -2328,12 +1031,57 @@ class _ReceiptPreview extends StatelessWidget {
           ),
         ),
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: SizedBox(
-          width: double.infinity,
-          height: 160,
-          child: image,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border, width: 1),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(11),
+          child: Stack(
+            children: [
+              SizedBox(
+                width: double.infinity,
+                height: 160,
+                child: image,
+              ),
+              // Bottom gradient + "tap to expand" affordance, so it's
+              // obvious the receipt is interactive rather than just a
+              // static image.
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.0),
+                        Colors.black.withValues(alpha: 0.55),
+                      ],
+                    ),
+                  ),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Icon(Icons.zoom_in_rounded,
+                          size: 16, color: Colors.white),
+                      SizedBox(width: 4),
+                      Text('Tap to expand',
+                          style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -2507,7 +1255,6 @@ class _ExpenseCard extends StatelessWidget {
       ),
       child: Row(
         children: [
-          // Category icon
           Container(
             width: 40,
             height: 40,
@@ -2684,309 +1431,3 @@ class _PaymentCard extends StatelessWidget {
     );
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Shared small widgets
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _FieldLabel extends StatelessWidget {
-  final String label;
-  const _FieldLabel({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(label,
-        style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textSecondary));
-  }
-}
-
-class _OutlineField extends StatelessWidget {
-  final TextEditingController controller;
-  final String hint;
-  final String? prefixText;
-  final String? errorText;
-  final TextInputType? keyboardType;
-  final ValueChanged<String>? onChanged;
-  final bool enabled;
-
-  const _OutlineField({
-    required this.controller,
-    required this.hint,
-    this.prefixText,
-    this.errorText,
-    this.keyboardType,
-    this.onChanged,
-    this.enabled = true,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isInvalid = errorText != null && errorText!.isNotEmpty;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        TextField(
-          controller: controller,
-          enabled: enabled,
-          keyboardType: keyboardType,
-          onChanged: onChanged,
-          style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
-          decoration: InputDecoration(
-            hintText: hint,
-            prefixText: prefixText,
-            hintStyle: const TextStyle(fontSize: 14, color: AppColors.textHint),
-            prefixStyle: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textSecondary),
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(
-                    color: isInvalid ? AppColors.error : AppColors.border,
-                    width: isInvalid ? 1.5 : 1.0)),
-            enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(
-                    color: isInvalid ? AppColors.error : AppColors.border,
-                    width: isInvalid ? 1.5 : 1.0)),
-            focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(
-                    color: isInvalid ? AppColors.error : AppColors.charcoal,
-                    width: 1.8)),
-            filled: true,
-            fillColor: enabled ? AppColors.surface : AppColors.surfaceVariant,
-          ),
-        ),
-        if (isInvalid)
-          Padding(
-            padding: const EdgeInsets.only(left: 6, top: 4),
-            child: Text(errorText!,
-                style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.error,
-                    fontWeight: FontWeight.w500)),
-          ),
-      ],
-    );
-  }
-}
-
-class _SmallField extends StatelessWidget {
-  final TextEditingController controller;
-  final String hint;
-  final String? prefixText;
-  final TextInputType? keyboardType;
-  final ValueChanged<String>? onChanged;
-
-  const _SmallField({
-    required this.controller,
-    required this.hint,
-    this.prefixText,
-    this.keyboardType,
-    this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: controller,
-      keyboardType: keyboardType,
-      onChanged: onChanged,
-      style: const TextStyle(fontSize: 12, color: AppColors.textPrimary),
-      decoration: InputDecoration(
-        hintText: hint,
-        prefixText: prefixText,
-        hintStyle: const TextStyle(fontSize: 11, color: AppColors.textHint),
-        prefixStyle:
-            const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: AppColors.border, width: 1.0)),
-        enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: AppColors.border, width: 1.0)),
-        focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide:
-                const BorderSide(color: AppColors.charcoal, width: 1.5)),
-        filled: true,
-        fillColor: AppColors.surface,
-      ),
-    );
-  }
-}
-
-class _TappableTile extends StatelessWidget {
-  final VoidCallback onTap;
-  final Widget child;
-
-  const _TappableTile({required this.onTap, required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: child,
-      ),
-    );
-  }
-}
-
-class _EditDropdown<T> extends StatelessWidget {
-  final T? value;
-  final List<T> items;
-  final String Function(T) labelOf;
-  final ValueChanged<T?> onChanged;
-  final String? hint;
-
-  const _EditDropdown({
-    required this.value,
-    required this.items,
-    required this.labelOf,
-    required this.onChanged,
-    this.hint,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<T>(
-          value: value,
-          isExpanded: true,
-          dropdownColor: AppColors.surface,
-          hint: hint != null
-              ? Text(hint!,
-                  style:
-                      const TextStyle(fontSize: 13, color: AppColors.textHint))
-              : null,
-          style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: AppColors.textPrimary),
-          icon: const Icon(Icons.keyboard_arrow_down_rounded,
-              size: 18, color: AppColors.textSecondary),
-          items: items
-              .map((item) => DropdownMenuItem<T>(
-                    value: item,
-                    child: Text(labelOf(item), overflow: TextOverflow.ellipsis),
-                  ))
-              .toList(),
-          onChanged: onChanged,
-        ),
-      ),
-    );
-  }
-}
-
-class _ErrorBanner extends StatelessWidget {
-  final String message;
-  const _ErrorBanner({required this.message});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.error.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.error.withValues(alpha: 0.25)),
-      ),
-      child: Row(children: [
-        const Icon(Icons.info_outline_rounded,
-            size: 15, color: AppColors.error),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(message,
-              style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.error,
-                  fontWeight: FontWeight.w500)),
-        ),
-      ]),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Constants
-// ─────────────────────────────────────────────────────────────────────────────
-
-const _kMonths = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
-const _kCategories = [
-  'Food & Beverages',
-  'Transport & Petrol',
-  'Shopping',
-  'Entertainment',
-  'Groceries',
-  'Utilities',
-  'Medical & Health',
-  'Travel',
-  'Others',
-];
-
-const _kCurrencies = [
-  'MYR',
-  'USD',
-  'EUR',
-  'GBP',
-  'SGD',
-  'CHF',
-  'CAD',
-  'AUD',
-  'BND',
-  'CNY',
-  'JPY',
-  'KRW',
-  'THB',
-  'IDR',
-  'VND',
-  'HKD',
-  'TWD',
-  'INR',
-  'PHP',
-  'PKR',
-  'SAR',
-  'NPR',
-  'AED',
-  'MMK',
-  'KHR',
-  'EGP',
-  'NZD',
-  'SDR',
-];

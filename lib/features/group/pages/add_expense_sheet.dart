@@ -7,131 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../data/services/currency_api.dart';
 import '../../../core/theme/app_theme.dart';
-
-// ── Constants ──────────────────────────────────────────────────────────────────
-
-const _kCategories = [
-  'Food & Beverages',
-  'Transport & Petrol',
-  'Shopping',
-  'Entertainment',
-  'Groceries',
-  'Utilities',
-  'Medical & Health',
-  'Travel',
-  'Others',
-];
-
-const _kSplitMethods = ['equal', 'amount', 'item'];
-const _kSplitMethodLabels = ['Equally', 'By Amount', 'By Item'];
-
-const _kCurrencies = [
-  'MYR',
-  'USD',
-  'EUR',
-  'GBP',
-  'SGD',
-  'CHF',
-  'CAD',
-  'AUD',
-  'BND',
-  'CNY',
-  'JPY',
-  'KRW',
-  'THB',
-  'IDR',
-  'VND',
-  'HKD',
-  'TWD',
-  'INR',
-  'PHP',
-  'PKR',
-  'SAR',
-  'NPR',
-  'AED',
-  'MMK',
-  'KHR',
-  'EGP',
-  'NZD',
-  'SDR',
-];
-
-const _kMonths = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
-// Sentinel for "None / Not Applicable" selection returned from the tax picker.
-const String _kNoneTaxCode = '__none__';
-
-double _round2(double value) => double.parse(value.toStringAsFixed(2));
-
-// ── Tax Relief Entries ─────────────────────────────────────────────────────────
-
-class _TaxReliefEntry {
-  final String label;
-  final String code;
-  final bool isHeader;
-  const _TaxReliefEntry(this.label, this.code, {this.isHeader = false});
-}
-
-const _kTaxReliefEntries = <_TaxReliefEntry>[
-  _TaxReliefEntry('1 – Individual & dependent relatives', '1'),
-  _TaxReliefEntry('2 – Parents & grandparents', '2', isHeader: true),
-  _TaxReliefEntry('  2.1 – Medical / Carer', '2.1'),
-  _TaxReliefEntry('  2.2 – Medical Exam', '2.2'),
-  _TaxReliefEntry('3 – Basic supporting equipment for disabled', '3'),
-  _TaxReliefEntry('4 – Disabled individual', '4'),
-  _TaxReliefEntry('5 – Education fees (Self)', '5', isHeader: true),
-  _TaxReliefEntry('  5.1 – Technical/vocational/law/accounting/science', '5.1'),
-  _TaxReliefEntry('  5.2 – Masters / PhD', '5.2'),
-  _TaxReliefEntry('  5.3 – Upskilling', '5.3'),
-  _TaxReliefEntry('6 – Medical expenses', '6', isHeader: true),
-  _TaxReliefEntry('  6.1 – Serious diseases (Self/Spouse/Child)', '6.1'),
-  _TaxReliefEntry('  6.2 – Fertility treatment (Self/Spouse)', '6.2'),
-  _TaxReliefEntry('  6.3 – Vaccination (Self/Spouse/Child)', '6.3'),
-  _TaxReliefEntry('  6.4 – Dental examination and treatment', '6.4'),
-  _TaxReliefEntry('7 – Restricted Medical', '7', isHeader: true),
-  _TaxReliefEntry('  7.1 – Exam', '7.1'),
-  _TaxReliefEntry('  7.2 – COVID', '7.2'),
-  _TaxReliefEntry('  7.3 – Mental Health', '7.3'),
-  _TaxReliefEntry('  7.4 – Equipment', '7.4'),
-  _TaxReliefEntry('  7.5 – Tests', '7.5'),
-  _TaxReliefEntry('8 – Child < 18 disability', '8', isHeader: true),
-  _TaxReliefEntry('  8.1 – Diagnosis', '8.1'),
-  _TaxReliefEntry('  8.2 – Early intervention', '8.2'),
-  _TaxReliefEntry('9 – Lifestyle (Books/Computer/Smartphone/Internet)', '9'),
-  _TaxReliefEntry('10 – Lifestyle (Sports/Gym/Competition)', '10'),
-  _TaxReliefEntry('11 – Breastfeeding equipment', '11'),
-  _TaxReliefEntry('12 – Child care fees (Registered, child ≤ 6)', '12'),
-  _TaxReliefEntry('13 – Net deposit in SSPN', '13'),
-  _TaxReliefEntry('14 – Husband / Wife / Alimony', '14'),
-  _TaxReliefEntry('15 – Disabled husband / wife', '15'),
-  _TaxReliefEntry('16a – Unmarried child (< 18)', '16a'),
-  _TaxReliefEntry('16b – Unmarried child (18+ in Education)', '16b'),
-  _TaxReliefEntry('16c – Disabled child', '16c'),
-  _TaxReliefEntry('17 – Life insurance & EPF', '17', isHeader: true),
-  _TaxReliefEntry('  17.1 – Mandatory/Voluntary EPF', '17.1'),
-  _TaxReliefEntry('  17.2 – Life Insurance / Takaful', '17.2'),
-  _TaxReliefEntry('18 – PRS / Deferred Annuity', '18'),
-  _TaxReliefEntry('19 – Education and medical insurance', '19'),
-  _TaxReliefEntry('20 – SOCSO / PERKESO', '20'),
-  _TaxReliefEntry('21 – EV charging / Food waste machine', '21'),
-  _TaxReliefEntry('22 – Housing loan interest', '22'),
-];
-
-final _kSelectableTaxRelief =
-    _kTaxReliefEntries.where((e) => !e.isHeader).toList();
+import 'expense_form_widgets.dart';
 
 // ── Edit-mode seed data ────────────────────────────────────────────────────────
 //
@@ -218,75 +94,6 @@ class SplitSeed {
   });
 }
 
-// ── Data Models ────────────────────────────────────────────────────────────────
-
-class _ItemRow {
-  final String id;
-  final TextEditingController nameCtrl;
-  final TextEditingController qtyCtrl;
-  final TextEditingController priceCtrl;
-  String? nameError;
-  String? qtyError;
-  String? priceError;
-
-  _ItemRow(
-      {required this.id, String name = '', String qty = '', String price = ''})
-      : nameCtrl = TextEditingController(text: name),
-        qtyCtrl = TextEditingController(text: qty),
-        priceCtrl = TextEditingController(text: price);
-
-  double get subtotal {
-    final q = double.tryParse(qtyCtrl.text) ?? 0;
-    final p = double.tryParse(priceCtrl.text) ?? 0;
-    return q * p;
-  }
-
-  void dispose() {
-    nameCtrl.dispose();
-    qtyCtrl.dispose();
-    priceCtrl.dispose();
-  }
-}
-
-class _TaxRow {
-  final String id;
-  final TextEditingController nameCtrl;
-  final TextEditingController rateCtrl;
-  String? nameError;
-  String? rateError;
-
-  _TaxRow({required this.id, String name = '', String rate = ''})
-      : nameCtrl = TextEditingController(text: name),
-        rateCtrl = TextEditingController(text: rate);
-
-  void dispose() {
-    nameCtrl.dispose();
-    rateCtrl.dispose();
-  }
-}
-
-class _SplitMember {
-  final String memberId;
-  final String displayName;
-  bool included;
-  final TextEditingController amountCtrl;
-  Map<String, TextEditingController> itemAssignments = {};
-
-  _SplitMember({
-    required this.memberId,
-    required this.displayName,
-    this.included = true,
-    String amount = '',
-  }) : amountCtrl = TextEditingController(text: amount);
-
-  void dispose() {
-    amountCtrl.dispose();
-    for (var ctrl in itemAssignments.values) {
-      ctrl.dispose();
-    }
-  }
-}
-
 // ── Main Widget ────────────────────────────────────────────────────────────────
 
 class AddExpenseSheet extends StatefulWidget {
@@ -340,8 +147,8 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
   final _exchangeRateCtrl = TextEditingController();
   bool _useTotal = false;
   final _totalAmountCtrl = TextEditingController();
-  final List<_ItemRow> _items = [];
-  final List<_TaxRow> _taxes = [];
+  final List<ExpenseItemRow> _items = [];
+  final List<ExpenseTaxRow> _taxes = [];
   final _discountCtrl = TextEditingController();
   final _roundingCtrl = TextEditingController();
 
@@ -350,7 +157,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
   bool _loadingMembers = true;
   String? _paidByMemberId;
   String _splitMethod = 'equal';
-  List<_SplitMember> _splits = [];
+  List<ExpenseSplitMember> _splits = [];
 
   // ── Step 3 State ────────────────────────────────────────────────────────────
   String? _incomeTaxCategory;
@@ -451,7 +258,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
 
     // Items
     for (final item in seed.items) {
-      _items.add(_ItemRow(
+      _items.add(ExpenseItemRow(
         id: item.itemId,
         name: item.name,
         qty: item.quantity % 1 == 0
@@ -464,7 +271,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
 
     // Taxes
     for (final tax in seed.taxes) {
-      _taxes.add(_TaxRow(
+      _taxes.add(ExpenseTaxRow(
         id: tax.taxId,
         name: tax.name,
         rate: tax.rate.toStringAsFixed(2),
@@ -504,7 +311,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
               seed.splits.where((s) => s.memberId == memberId).firstOrNull;
           final amount =
               existing != null ? existing.amountOwed.toStringAsFixed(2) : '';
-          final member = _SplitMember(
+          final member = ExpenseSplitMember(
             memberId: memberId,
             displayName: displayName,
             amount: amount,
@@ -513,7 +320,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           return member;
         }
 
-        return _SplitMember(memberId: memberId, displayName: displayName);
+        return ExpenseSplitMember(memberId: memberId, displayName: displayName);
       }).toList();
 
       if (mounted) {
@@ -572,7 +379,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
 
   void _addItem() {
     setState(() {
-      _items.add(_ItemRow(id: _uuid.v4()));
+      _items.add(ExpenseItemRow(id: _uuid.v4()));
       _syncItemControllers();
     });
   }
@@ -586,7 +393,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     });
   }
 
-  void _addTax() => setState(() => _taxes.add(_TaxRow(id: _uuid.v4())));
+  void _addTax() => setState(() => _taxes.add(ExpenseTaxRow(id: _uuid.v4())));
 
   void _removeTax(int i) {
     _taxes[i].dispose();
@@ -807,11 +614,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
   }
 
   // ── Update (edit mode) ──────────────────────────────────────────────────────
-  //
-  // Strategy: delete all child rows for the existing expense_id, then re-insert
-  // everything fresh. This avoids partial-update complexity while remaining safe
-  // (the expense row itself is updated in-place to preserve any FK references
-  // from other tables such as payment or activity).
 
   Future<void> _update() async {
     setState(() {
@@ -821,9 +623,10 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     try {
       final expenseId = widget.editSeed!.expenseId;
       final exchangeRate = _exchangeRate;
-      final totalAmount = _round2(_grandTotal);
-      final convertedAmount =
-          _isSameCurrency ? totalAmount : _round2(_grandTotal * exchangeRate);
+      final totalAmount = expenseRound2(_grandTotal);
+      final convertedAmount = _isSameCurrency
+          ? totalAmount
+          : expenseRound2(_grandTotal * exchangeRate);
 
       // Update the parent expense row in-place
       await _client.from('expense').update({
@@ -840,7 +643,27 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         'income_tax_member_id': _incomeTaxMemberId,
       }).eq('expense_id', expenseId);
 
-      // Wipe and re-insert child rows
+      // Wipe and re-insert child rows.
+      // item_assignment has no direct expense_id column (its PK is
+      // item_id + member_id), so first look up which item_ids belong to
+      // this expense, then delete their assignment rows before the items
+      // themselves are deleted — otherwise we'd hit the item_assignment →
+      // item foreign-key constraint.
+      final existingItemRows = await _client
+          .from('item')
+          .select('item_id')
+          .eq('expense_id', expenseId);
+      final existingItemIds =
+          List<Map<String, dynamic>>.from(existingItemRows as List)
+              .map((r) => r['item_id'] as String)
+              .toList();
+      if (existingItemIds.isNotEmpty) {
+        await _client
+            .from('item_assignment')
+            .delete()
+            .inFilter('item_id', existingItemIds);
+      }
+
       await Future.wait([
         _client.from('item').delete().eq('expense_id', expenseId),
         _client.from('tax').delete().eq('expense_id', expenseId),
@@ -866,12 +689,12 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
 
   // ── Shared write helpers ────────────────────────────────────────────────────
 
-  /// Writes a brand-new expense row then all child rows.
   Future<void> _writeExpense(String expenseId) async {
     final exchangeRate = _exchangeRate;
-    final totalAmount = _round2(_grandTotal);
-    final convertedAmount =
-        _isSameCurrency ? totalAmount : _round2(_grandTotal * exchangeRate);
+    final totalAmount = expenseRound2(_grandTotal);
+    final convertedAmount = _isSameCurrency
+        ? totalAmount
+        : expenseRound2(_grandTotal * exchangeRate);
 
     await _client.from('expense').insert({
       'expense_id': expenseId,
@@ -893,17 +716,17 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     await _writeChildren(expenseId);
   }
 
-  /// Writes items, taxes, splits and receipt for a given expense_id.
-  /// Used both by [_insert] (via [_writeExpense]) and [_update].
   Future<void> _writeChildren(String expenseId) async {
     final exchangeRate = _exchangeRate;
 
     // Items
     if (!_useTotal) {
       for (final item in _items) {
-        final unitPrice = _round2(double.tryParse(item.priceCtrl.text) ?? 0.0);
-        final convertedPrice =
-            _isSameCurrency ? unitPrice : _round2(unitPrice * exchangeRate);
+        final unitPrice =
+            expenseRound2(double.tryParse(item.priceCtrl.text) ?? 0.0);
+        final convertedPrice = _isSameCurrency
+            ? unitPrice
+            : expenseRound2(unitPrice * exchangeRate);
         await _client.from('item').insert({
           'item_id': item.id,
           'expense_id': expenseId,
@@ -919,9 +742,9 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     for (final tax in _taxes) {
       final taxId = _uuid.v4();
       final rate = double.tryParse(tax.rateCtrl.text) ?? 0.0;
-      final taxAmount = _round2(_itemsSubtotal * rate / 100);
+      final taxAmount = expenseRound2(_itemsSubtotal * rate / 100);
       final convertedTaxAmt =
-          _isSameCurrency ? taxAmount : _round2(taxAmount * exchangeRate);
+          _isSameCurrency ? taxAmount : expenseRound2(taxAmount * exchangeRate);
       await _client.from('tax').insert({
         'tax_id': taxId,
         'expense_id': expenseId,
@@ -937,9 +760,10 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
       if (_splitMethod == 'equal' || _splitMethod == 'amount') {
         if (split.included) {
           final amountOwed =
-              _round2(double.tryParse(split.amountCtrl.text) ?? 0.0);
-          final convertedAmtOwed =
-              _isSameCurrency ? amountOwed : _round2(amountOwed * exchangeRate);
+              expenseRound2(double.tryParse(split.amountCtrl.text) ?? 0.0);
+          final convertedAmtOwed = _isSameCurrency
+              ? amountOwed
+              : expenseRound2(amountOwed * exchangeRate);
           await _client.from('split').insert({
             'split_id': _uuid.v4(),
             'expense_id': expenseId,
@@ -951,11 +775,11 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         }
       } else if (_splitMethod == 'item' && !_useTotal) {
         final dynamicShare =
-            _round2(double.tryParse(split.amountCtrl.text) ?? 0.0);
+            expenseRound2(double.tryParse(split.amountCtrl.text) ?? 0.0);
         if (dynamicShare > 0) {
           final convertedAmtOwed = _isSameCurrency
               ? dynamicShare
-              : _round2(dynamicShare * exchangeRate);
+              : expenseRound2(dynamicShare * exchangeRate);
           await _client.from('split').insert({
             'split_id': _uuid.v4(),
             'expense_id': expenseId,
@@ -964,6 +788,27 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             'amount_owed': dynamicShare,
             'converted_amt_owed': convertedAmtOwed,
           });
+        }
+      }
+    }
+
+    // Item assignments — only relevant when splitting by item.
+    // One row per (item, member) pair with a positive assigned quantity;
+    // item_assignment.quantity_assigned has a CHECK (> 0), so zero/blank
+    // assignments are skipped rather than inserted.
+    if (_splitMethod == 'item' && !_useTotal) {
+      for (final item in _items) {
+        for (final split in _splits) {
+          final assignedQty =
+              double.tryParse(split.itemAssignments[item.id]?.text ?? '') ??
+                  0.0;
+          if (assignedQty > 0) {
+            await _client.from('item_assignment').insert({
+              'item_id': item.id,
+              'member_id': split.memberId,
+              'quantity_assigned': assignedQty,
+            });
+          }
         }
       }
     }
@@ -1140,7 +985,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                   controller: _pageCtrl,
                   physics: const NeverScrollableScrollPhysics(),
                   children: [
-                    _WizardCard(
+                    ExpenseWizardCard(
                       step: 0,
                       title: 'Fill In The Details',
                       stepLabel: 'Step 1',
@@ -1152,7 +997,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                       onClose: () => Navigator.pop(context),
                       child: _buildStep1(),
                     ),
-                    _WizardCard(
+                    ExpenseWizardCard(
                       step: 1,
                       title: 'Split The Bill',
                       stepLabel: 'Step 2',
@@ -1166,7 +1011,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                       onClose: () => Navigator.pop(context),
                       child: _buildStep2(),
                     ),
-                    _WizardCard(
+                    ExpenseWizardCard(
                       step: 2,
                       title: 'Income Tax Relief',
                       stepLabel: 'Step 3',
@@ -1182,7 +1027,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                   ],
                 ),
               ),
-              _BottomNavBar(
+              ExpenseBottomNavBar(
                 step: _step,
                 isLast: _step == 2,
                 saving: _saving,
@@ -1203,9 +1048,9 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _FieldLabel('Description'),
-        _Pad(
-          child: _Field(
+        const ExpenseFieldLabel('Description'),
+        ExpensePad(
+          child: ExpenseField(
             controller: _descCtrl,
             hint: 'e.g. Starbucks Coffee',
             errorText: _attemptedStep1 ? _descError : null,
@@ -1214,19 +1059,19 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             },
           ),
         ),
-        _FieldLabel('Date & Category'),
-        _Pad(
+        const ExpenseFieldLabel('Date & Category'),
+        ExpensePad(
           child: Row(children: [
             Expanded(
               child: GestureDetector(
                 onTap: _pickDate,
-                child: _Tile(
+                child: ExpenseTile(
                   child: Row(children: [
                     const Icon(Icons.calendar_today_rounded,
                         size: 14, color: AppColors.textSecondary),
                     const SizedBox(width: 6),
                     Text(
-                      '${_kMonths[_date.month - 1]} ${_date.day}',
+                      '${kExpenseMonths[_date.month - 1]} ${_date.day}',
                       style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
@@ -1239,30 +1084,30 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             const SizedBox(width: 8),
             Expanded(
               flex: 2,
-              child: _Dropdown<String>(
+              child: ExpenseDropdown<String>(
                 value: _category,
-                items: _kCategories,
+                items: kExpenseCategories,
                 labelOf: (v) => v,
                 onChanged: (v) => setState(() => _category = v!),
               ),
             ),
           ]),
         ),
-        _FieldLabel(
+        ExpenseFieldLabel(
           'Currency & Rate',
           hint: _isSameCurrency
               ? null
               : '(1 $_currency = ? ${widget.baseCurrency})',
         ),
-        _Pad(
+        ExpensePad(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
                 width: 88,
-                child: _Dropdown<String>(
+                child: ExpenseDropdown<String>(
                   value: _currency,
-                  items: _kCurrencies,
+                  items: kExpenseCurrencies,
                   labelOf: (v) => v,
                   onChanged: (v) {
                     setState(() {
@@ -1275,7 +1120,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: _Field(
+                child: ExpenseField(
                   controller: _exchangeRateCtrl,
                   hint: _isSameCurrency ? '1.0000' : 'e.g. 4.06',
                   enabled: !_isSameCurrency,
@@ -1326,8 +1171,8 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           ),
         ),
         const SizedBox(height: 14),
-        const _SectionDivider(),
-        _Pad(
+        const ExpenseSectionDivider(),
+        ExpensePad(
           child: Padding(
             padding: const EdgeInsets.only(top: 14, bottom: 2),
             child: Container(
@@ -1338,7 +1183,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                 border: Border.all(color: AppColors.border),
               ),
               child: Row(children: [
-                _ModeChip(
+                ExpenseModeChip(
                   label: 'Enter Total',
                   selected: _useTotal,
                   onTap: () {
@@ -1349,7 +1194,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                     _recalcSplits();
                   },
                 ),
-                _ModeChip(
+                ExpenseModeChip(
                   label: 'Add Items',
                   selected: !_useTotal,
                   onTap: () {
@@ -1363,9 +1208,9 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           ),
         ),
         if (_useTotal) ...[
-          _FieldLabel('Total Amount'),
-          _Pad(
-            child: _Field(
+          const ExpenseFieldLabel('Total Amount'),
+          ExpensePad(
+            child: ExpenseField(
               controller: _totalAmountCtrl,
               hint: '0.00',
               prefix: '$_currency ',
@@ -1384,22 +1229,22 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           ),
         ],
         if (!_useTotal) ...[
-          _SectionHeader(label: 'ITEMS', onAdd: _addItem),
+          ExpenseSectionHeader(label: 'ITEMS', onAdd: _addItem),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
             child: Row(children: const [
-              Expanded(flex: 4, child: _ColHeader('Item')),
+              Expanded(flex: 4, child: ExpenseColHeader('Item')),
               SizedBox(width: 4),
-              SizedBox(width: 40, child: _ColHeader('Qty', center: true)),
+              SizedBox(width: 40, child: ExpenseColHeader('Qty', center: true)),
               SizedBox(width: 4),
-              Expanded(flex: 3, child: _ColHeader('Price', center: true)),
+              Expanded(flex: 3, child: ExpenseColHeader('Price', center: true)),
               SizedBox(width: 4),
-              Expanded(flex: 3, child: _ColHeader('Sub', center: true)),
+              Expanded(flex: 3, child: ExpenseColHeader('Sub', center: true)),
               SizedBox(width: 28),
             ]),
           ),
           for (var i = 0; i < _items.length; i++)
-            _ItemRowWidget(
+            ExpenseItemRowWidget(
               row: _items[i],
               onRemove: _items.length > 1 ? () => _removeItem(i) : null,
               attemptedValidation: _attemptedStep1,
@@ -1410,22 +1255,24 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             ),
         ],
         const SizedBox(height: 14),
-        const _SectionDivider(),
-        _SectionHeader(label: 'TAXES', onAdd: _addTax),
+        const ExpenseSectionDivider(),
+        ExpenseSectionHeader(label: 'TAXES', onAdd: _addTax),
         if (_taxes.isNotEmpty) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
             child: Row(children: const [
-              Expanded(flex: 4, child: _ColHeader('Tax Name')),
+              Expanded(flex: 4, child: ExpenseColHeader('Tax Name')),
               SizedBox(width: 4),
-              Expanded(flex: 2, child: _ColHeader('Rate %', center: true)),
+              Expanded(
+                  flex: 2, child: ExpenseColHeader('Rate %', center: true)),
               SizedBox(width: 4),
-              Expanded(flex: 3, child: _ColHeader('Amount', center: true)),
+              Expanded(
+                  flex: 3, child: ExpenseColHeader('Amount', center: true)),
               SizedBox(width: 28),
             ]),
           ),
           for (var i = 0; i < _taxes.length; i++)
-            _TaxRowWidget(
+            ExpenseTaxRowWidget(
               row: _taxes[i],
               baseAmount: _itemsSubtotal,
               onRemove: () => _removeTax(i),
@@ -1437,15 +1284,15 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
               },
             ),
         ] else
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Text('No taxes — tap + to add',
                 style: TextStyle(fontSize: 12, color: AppColors.textHint)),
           ),
         const SizedBox(height: 14),
-        const _SectionDivider(),
+        const ExpenseSectionDivider(),
         const SizedBox(height: 6),
-        _TotalsBlock(
+        ExpenseTotalsBlock(
           itemsSubtotal: _itemsSubtotal,
           taxesTotal: _taxesTotal,
           discountCtrl: _discountCtrl,
@@ -1479,14 +1326,14 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     }
 
     final filteredSplitMethods = _useTotal
-        ? _kSplitMethods.where((m) => m != 'item').toList()
-        : _kSplitMethods;
+        ? kExpenseSplitMethods.where((m) => m != 'item').toList()
+        : kExpenseSplitMethods;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _FieldLabel('Paid By'),
-        _Pad(
+        const ExpenseFieldLabel('Paid By'),
+        ExpensePad(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1547,14 +1394,14 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           ),
         ),
         const SizedBox(height: 20),
-        _FieldLabel('Split'),
-        _Pad(
-          child: _Dropdown<String>(
+        const ExpenseFieldLabel('Split'),
+        ExpensePad(
+          child: ExpenseDropdown<String>(
             value: _splitMethod,
             items: filteredSplitMethods,
             labelOf: (v) {
-              final idx = _kSplitMethods.indexOf(v);
-              return idx >= 0 ? _kSplitMethodLabels[idx] : v;
+              final idx = kExpenseSplitMethods.indexOf(v);
+              return idx >= 0 ? kExpenseSplitMethodLabels[idx] : v;
             },
             onChanged: (v) {
               setState(() => _splitMethod = v!);
@@ -1564,7 +1411,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           ),
         ),
         const SizedBox(height: 16),
-        _Pad(
+        ExpensePad(
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: BoxDecoration(
@@ -1597,7 +1444,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         if (_splitMethod == 'item' && !_useTotal) ...[
           _buildItemizedSplitMatrix()
         ] else ...[
-          _Pad(
+          ExpensePad(
             child: Container(
               decoration: BoxDecoration(
                 color: AppColors.surface,
@@ -1614,7 +1461,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
                           indent: 16,
                           endIndent: 16,
                           color: AppColors.border),
-                    _SplitMemberTile(
+                    ExpenseSplitMemberTile(
                       split: _splits[i],
                       splitMethod: _splitMethod,
                       currency: _currency,
@@ -1643,10 +1490,10 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           if (_splitMethod == 'amount' &&
               _attemptedStep2 &&
               _generalError != null)
-            _Pad(
+            ExpensePad(
               child: Padding(
                 padding: const EdgeInsets.only(top: 6),
-                child: _ErrorBanner(message: _generalError!),
+                child: ExpenseErrorBanner(message: _generalError!),
               ),
             ),
         ],
@@ -1784,8 +1631,8 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           ),
         ],
         const SizedBox(height: 16),
-        _FieldLabel('Split Summary (per Person)'),
-        _Pad(
+        const ExpenseFieldLabel('Split Summary (per Person)'),
+        ExpensePad(
           child: Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
@@ -1841,9 +1688,9 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _FieldLabel('Income Tax Relief Category'),
-        _Pad(
-          child: _TaxReliefPickerField(
+        const ExpenseFieldLabel('Income Tax Relief Category'),
+        ExpensePad(
+          child: TaxReliefPickerField(
             selectedCode: _incomeTaxCategory,
             onChanged: (code) => setState(() {
               _incomeTaxCategory = code;
@@ -1851,19 +1698,19 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             }),
           ),
         ),
-        _FieldLabel('Claimed Under'),
-        _Pad(
+        const ExpenseFieldLabel('Claimed Under'),
+        ExpensePad(
           child: Opacity(
             opacity: taxCategoryChosen ? 1.0 : 0.38,
             child: AbsorbPointer(
               absorbing: !taxCategoryChosen,
               child: _members.isEmpty
-                  ? _Tile(
+                  ? ExpenseTile(
                       child: Text('No members in this group.',
                           style: TextStyle(
                               fontSize: 13, color: AppColors.textHint)),
                     )
-                  : _Dropdown<String>(
+                  : ExpenseDropdown<String>(
                       value: taxCategoryChosen ? _incomeTaxMemberId : null,
                       hint: taxCategoryChosen
                           ? 'Select Member (Optional)'
@@ -1883,9 +1730,9 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
             ),
           ),
         ),
-        _FieldLabel('Receipt'),
-        _Pad(
-          child: _ReceiptPicker(
+        const ExpenseFieldLabel('Receipt'),
+        ExpensePad(
+          child: ExpenseReceiptPicker(
             file: _receiptFile,
             onPick: _pickReceipt,
             onView: _viewReceipt,
@@ -1897,1609 +1744,6 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         ),
         const SizedBox(height: 8),
       ],
-    );
-  }
-}
-
-// ── Wizard Card Shell ─────────────────────────────────────────────────────────
-
-class _WizardCard extends StatelessWidget {
-  final int step;
-  final String stepLabel;
-  final String title;
-  final bool isEditing;
-  final VoidCallback onBack;
-  final VoidCallback onNext;
-  final bool isLast;
-  final bool saving;
-  final String? error;
-  final VoidCallback onClose;
-  final Widget child;
-
-  const _WizardCard({
-    required this.step,
-    required this.stepLabel,
-    required this.title,
-    required this.isEditing,
-    required this.onBack,
-    required this.onNext,
-    required this.isLast,
-    this.saving = false,
-    this.error,
-    required this.onClose,
-    required this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const SizedBox(width: 36),
-                _StepDots(current: step),
-                GestureDetector(
-                  onTap: onClose,
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.surfaceVariant,
-                      border: Border.all(color: AppColors.border, width: 1),
-                    ),
-                    child: const Icon(Icons.close_rounded,
-                        size: 18, color: AppColors.textPrimary),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      stepLabel.toUpperCase(),
-                      style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.primary,
-                          letterSpacing: 0.8),
-                    ),
-                    if (isEditing) ...[
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: const Text(
-                          'EDITING',
-                          style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w800,
-                              color: AppColors.primary,
-                              letterSpacing: 0.6),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  title,
-                  style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
-                      letterSpacing: -0.4),
-                ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: child,
-            ),
-          ),
-          if (error != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-              child: _ErrorBanner(message: error!),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Bottom Nav Bar ────────────────────────────────────────────────────────────
-
-class _BottomNavBar extends StatelessWidget {
-  final int step;
-  final bool isLast;
-  final bool saving;
-  final bool isEditing;
-  final VoidCallback? onBack;
-  final VoidCallback onNext;
-
-  const _BottomNavBar({
-    required this.step,
-    required this.isLast,
-    required this.saving,
-    required this.isEditing,
-    this.onBack,
-    required this.onNext,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final saveLabel = isEditing ? 'Save Changes' : 'Save Record';
-
-    return Container(
-      color: AppColors.surface,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          GestureDetector(
-            onTap: onBack,
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: onBack != null
-                    ? AppColors.surfaceVariant
-                    : AppColors.surfaceVariant.withValues(alpha: 0.4),
-                border: Border.all(color: AppColors.border, width: 1),
-              ),
-              child: Icon(
-                Icons.chevron_left_rounded,
-                size: 24,
-                color:
-                    onBack != null ? AppColors.textPrimary : AppColors.textHint,
-              ),
-            ),
-          ),
-          GestureDetector(
-            onTap: saving ? null : onNext,
-            child: Container(
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              decoration: BoxDecoration(
-                  color: AppColors.primary,
-                  borderRadius: BorderRadius.circular(22)),
-              child: saving
-                  ? const Center(
-                      child: SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                              color: Colors.white, strokeWidth: 2)),
-                    )
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          isLast ? saveLabel : 'Continue',
-                          style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white),
-                        ),
-                        const SizedBox(width: 6),
-                        Icon(
-                            isLast
-                                ? Icons.check_rounded
-                                : Icons.chevron_right_rounded,
-                            size: 18,
-                            color: Colors.white),
-                      ],
-                    ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Section Divider ───────────────────────────────────────────────────────────
-
-class _SectionDivider extends StatelessWidget {
-  const _SectionDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(horizontal: 16),
-      child: Divider(thickness: 1, height: 1, color: AppColors.border),
-    );
-  }
-}
-
-// ── Step Progress Dots ────────────────────────────────────────────────────────
-
-class _StepDots extends StatelessWidget {
-  final int current;
-  const _StepDots({required this.current});
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: List.generate(3, (i) {
-        final active = i == current;
-        final done = i < current;
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (i > 0)
-              Container(
-                width: 20,
-                height: 1.5,
-                color: done ? AppColors.charcoal : AppColors.border,
-              ),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 250),
-              width: active ? 24 : 18,
-              height: active ? 24 : 18,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: active
-                    ? AppColors.primary
-                    : done
-                        ? AppColors.charcoal
-                        : Colors.transparent,
-                border: Border.all(
-                    color: active
-                        ? AppColors.primary
-                        : done
-                            ? AppColors.charcoal
-                            : AppColors.border,
-                    width: 1.5),
-              ),
-              child: Center(
-                child: done
-                    ? const Icon(Icons.check_rounded,
-                        size: 11, color: Colors.white)
-                    : Text(
-                        '${i + 1}',
-                        style: TextStyle(
-                            fontSize: active ? 10 : 9,
-                            fontWeight: FontWeight.w700,
-                            color: active ? Colors.white : AppColors.textHint),
-                      ),
-              ),
-            ),
-          ],
-        );
-      }),
-    );
-  }
-}
-
-// ── Mode Chip ─────────────────────────────────────────────────────────────────
-
-class _ModeChip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _ModeChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          margin: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-              color: selected ? AppColors.charcoal : Colors.transparent,
-              borderRadius: BorderRadius.circular(9)),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: selected ? Colors.white : AppColors.textSecondary),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Item Row Widget ───────────────────────────────────────────────────────────
-
-class _ItemRowWidget extends StatelessWidget {
-  final _ItemRow row;
-  final VoidCallback? onRemove;
-  final VoidCallback onChanged;
-  final bool attemptedValidation;
-
-  const _ItemRowWidget({
-    required this.row,
-    required this.onRemove,
-    required this.onChanged,
-    required this.attemptedValidation,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                flex: 4,
-                child: _InlineField(
-                  controller: row.nameCtrl,
-                  hint: 'Item Name',
-                  hasError: attemptedValidation && row.nameError != null,
-                  onChanged: (_) => onChanged(),
-                ),
-              ),
-              const SizedBox(width: 4),
-              SizedBox(
-                width: 40,
-                child: _InlineField(
-                  controller: row.qtyCtrl,
-                  hint: '0',
-                  textAlign: TextAlign.center,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  hasError: attemptedValidation && row.qtyError != null,
-                  onChanged: (_) => onChanged(),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                flex: 3,
-                child: _InlineField(
-                  controller: row.priceCtrl,
-                  hint: '0.00',
-                  textAlign: TextAlign.right,
-                  hasError: attemptedValidation && row.priceError != null,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
-                  ],
-                  onChanged: (_) => onChanged(),
-                ),
-              ),
-              const SizedBox(width: 4),
-              Expanded(
-                flex: 3,
-                child: _InlineField(
-                  controller: TextEditingController(
-                      text: row.subtotal == 0
-                          ? ''
-                          : row.subtotal.toStringAsFixed(2)),
-                  hint: '0.00',
-                  textAlign: TextAlign.right,
-                  enabled: false,
-                ),
-              ),
-              const SizedBox(width: 4),
-              if (onRemove != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: GestureDetector(
-                    onTap: onRemove,
-                    child: Container(
-                      width: 24,
-                      height: 24,
-                      decoration: BoxDecoration(
-                          color: AppColors.error.withValues(alpha: 0.10),
-                          shape: BoxShape.circle),
-                      child: const Icon(Icons.remove_rounded,
-                          size: 13, color: AppColors.error),
-                    ),
-                  ),
-                )
-              else
-                const SizedBox(width: 24),
-            ],
-          ),
-          if (attemptedValidation &&
-              (row.nameError != null ||
-                  row.qtyError != null ||
-                  row.priceError != null))
-            Padding(
-              padding: const EdgeInsets.only(left: 4, top: 4, bottom: 4),
-              child: Text(
-                row.nameError ?? row.qtyError ?? row.priceError ?? '',
-                style: const TextStyle(
-                    fontSize: 10,
-                    color: AppColors.error,
-                    fontWeight: FontWeight.w500),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Tax Row Widget ────────────────────────────────────────────────────────────
-
-class _TaxRowWidget extends StatelessWidget {
-  final _TaxRow row;
-  final double baseAmount;
-  final VoidCallback onRemove;
-  final VoidCallback onChanged;
-  final bool attemptedValidation;
-
-  const _TaxRowWidget({
-    required this.row,
-    required this.baseAmount,
-    required this.onRemove,
-    required this.onChanged,
-    this.attemptedValidation = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final rate = double.tryParse(row.rateCtrl.text) ?? 0.0;
-    final taxAmt = baseAmount * rate / 100;
-    final hasNameError = attemptedValidation && row.nameError != null;
-    final hasRateError = attemptedValidation && row.rateError != null;
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 2, 16, 2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(children: [
-            Expanded(
-              flex: 4,
-              child: _InlineField(
-                controller: row.nameCtrl,
-                hint: 'e.g. SST',
-                hasError: hasNameError,
-                onChanged: (_) => onChanged(),
-              ),
-            ),
-            const SizedBox(width: 4),
-            Expanded(
-              flex: 2,
-              child: _InlineField(
-                controller: row.rateCtrl,
-                hint: '0',
-                suffix: '%',
-                textAlign: TextAlign.center,
-                hasError: hasRateError,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
-                ],
-                onChanged: (_) => onChanged(),
-              ),
-            ),
-            const SizedBox(width: 4),
-            Expanded(
-              flex: 3,
-              child: _InlineField(
-                controller: TextEditingController(
-                    text: taxAmt == 0 ? '' : taxAmt.toStringAsFixed(2)),
-                hint: '0.00',
-                textAlign: TextAlign.right,
-                enabled: false,
-              ),
-            ),
-            const SizedBox(width: 4),
-            GestureDetector(
-              onTap: onRemove,
-              child: Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                    color: AppColors.error.withValues(alpha: 0.10),
-                    shape: BoxShape.circle),
-                child: const Icon(Icons.remove_rounded,
-                    size: 13, color: AppColors.error),
-              ),
-            ),
-          ]),
-          if (hasNameError || hasRateError)
-            Padding(
-              padding: const EdgeInsets.only(left: 4, top: 4, bottom: 2),
-              child: Text(
-                hasNameError ? row.nameError! : row.rateError!,
-                style: const TextStyle(
-                    fontSize: 10,
-                    color: AppColors.error,
-                    fontWeight: FontWeight.w500),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Totals Block ──────────────────────────────────────────────────────────────
-
-class _TotalsBlock extends StatelessWidget {
-  final double itemsSubtotal;
-  final double taxesTotal;
-  final TextEditingController discountCtrl;
-  final TextEditingController roundingCtrl;
-  final double grandTotal;
-  final String currency;
-  final VoidCallback onChanged;
-  final double? convertedGrandTotal;
-  final String? baseCurrency;
-
-  const _TotalsBlock({
-    required this.itemsSubtotal,
-    required this.taxesTotal,
-    required this.discountCtrl,
-    required this.roundingCtrl,
-    required this.grandTotal,
-    required this.currency,
-    required this.onChanged,
-    this.convertedGrandTotal,
-    this.baseCurrency,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-        decoration: BoxDecoration(
-          color: AppColors.surfaceVariant,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          children: [
-            _TotalLine(
-                label: 'Subtotal',
-                value: '$currency ${itemsSubtotal.toStringAsFixed(2)}'),
-            if (taxesTotal > 0)
-              _TotalLine(
-                  label: 'Taxes',
-                  value: '+ $currency ${taxesTotal.toStringAsFixed(2)}'),
-            const SizedBox(height: 8),
-            Row(children: [
-              const Expanded(
-                  flex: 3,
-                  child: Text('Discount (−)',
-                      style: TextStyle(
-                          fontSize: 12, color: AppColors.textSecondary))),
-              Expanded(
-                flex: 3,
-                child: _InlineField(
-                  controller: discountCtrl,
-                  hint: '0.00',
-                  textAlign: TextAlign.right,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
-                  ],
-                  onChanged: (_) => onChanged(),
-                ),
-              ),
-            ]),
-            const SizedBox(height: 6),
-            Row(children: [
-              const Expanded(
-                  flex: 3,
-                  child: Text('Rounding (±)',
-                      style: TextStyle(
-                          fontSize: 12, color: AppColors.textSecondary))),
-              Expanded(
-                flex: 3,
-                child: _InlineField(
-                  controller: roundingCtrl,
-                  hint: '0.00',
-                  textAlign: TextAlign.right,
-                  keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true, signed: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'^-?\d*\.?\d*'))
-                  ],
-                  onChanged: (_) => onChanged(),
-                ),
-              ),
-            ]),
-            const SizedBox(height: 10),
-            Container(height: 1, color: AppColors.border),
-            const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text('Grand Total',
-                    style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary)),
-                Text('$currency ${grandTotal.toStringAsFixed(2)}',
-                    style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primary)),
-              ],
-            ),
-            if (convertedGrandTotal != null && baseCurrency != null) ...[
-              const SizedBox(height: 6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('≈ in $baseCurrency',
-                      style: const TextStyle(
-                          fontSize: 12, color: AppColors.textSecondary)),
-                  Text(
-                    '$baseCurrency ${convertedGrandTotal!.toStringAsFixed(2)}',
-                    style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ── Split Member Tile ─────────────────────────────────────────────────────────
-
-class _SplitMemberTile extends StatelessWidget {
-  final _SplitMember split;
-  final String splitMethod;
-  final String currency;
-  final ValueChanged<bool> onToggle;
-  final VoidCallback onAmountChanged;
-  final String? baseCurrency;
-  final double exchangeRate;
-
-  const _SplitMemberTile({
-    required this.split,
-    required this.splitMethod,
-    required this.currency,
-    required this.onToggle,
-    required this.onAmountChanged,
-    this.baseCurrency,
-    this.exchangeRate = 1.0,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      child: Row(children: [
-        GestureDetector(
-          onTap: () => onToggle(!split.included),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            width: 22,
-            height: 22,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: split.included ? AppColors.primary : Colors.transparent,
-              border: Border.all(
-                  color: split.included ? AppColors.primary : AppColors.border,
-                  width: 1.5),
-            ),
-            child: split.included
-                ? const Icon(Icons.check_rounded, size: 13, color: Colors.white)
-                : null,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Container(
-          width: 34,
-          height: 34,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: split.included
-                ? AppColors.primary.withValues(alpha: 0.12)
-                : AppColors.surfaceVariant,
-          ),
-          child: Center(
-            child: Text(
-              split.displayName.isNotEmpty
-                  ? split.displayName[0].toUpperCase()
-                  : '?',
-              style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color:
-                      split.included ? AppColors.primary : AppColors.textHint),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            split.displayName,
-            style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: split.included
-                    ? AppColors.textPrimary
-                    : AppColors.textHint),
-          ),
-        ),
-        SizedBox(
-          width: 108,
-          child: splitMethod == 'equal'
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      '$currency ${split.amountCtrl.text.isEmpty ? "0.00" : split.amountCtrl.text}',
-                      textAlign: TextAlign.right,
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: split.included
-                              ? AppColors.textPrimary
-                              : AppColors.textHint),
-                    ),
-                    if (baseCurrency != null && exchangeRate != 1.0)
-                      Text(
-                        '≈ $baseCurrency ${((double.tryParse(split.amountCtrl.text) ?? 0) * exchangeRate).toStringAsFixed(2)}',
-                        textAlign: TextAlign.right,
-                        style: TextStyle(
-                            fontSize: 10,
-                            color: split.included
-                                ? AppColors.textSecondary
-                                : AppColors.textHint),
-                      ),
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    _InlineField(
-                      controller: split.amountCtrl,
-                      hint: '0.00',
-                      textAlign: TextAlign.right,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
-                      ],
-                      onChanged: (_) => onAmountChanged(),
-                      enabled: split.included,
-                    ),
-                    if (baseCurrency != null && exchangeRate != 1.0)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          '≈ $baseCurrency ${((double.tryParse(split.amountCtrl.text) ?? 0) * exchangeRate).toStringAsFixed(2)}',
-                          textAlign: TextAlign.right,
-                          style: TextStyle(
-                              fontSize: 10,
-                              color: split.included
-                                  ? AppColors.textSecondary
-                                  : AppColors.textHint),
-                        ),
-                      ),
-                  ],
-                ),
-        ),
-      ]),
-    );
-  }
-}
-
-// ── Receipt Picker ────────────────────────────────────────────────────────────
-
-class _ReceiptPicker extends StatelessWidget {
-  final File? file;
-  final VoidCallback onPick;
-  final VoidCallback onView;
-  final VoidCallback onRemove;
-
-  const _ReceiptPicker({
-    required this.file,
-    required this.onPick,
-    required this.onView,
-    required this.onRemove,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final hasFile = file != null;
-    final fileName = hasFile ? file!.path.split('/').last : null;
-
-    if (!hasFile) {
-      return GestureDetector(
-        onTap: onPick,
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          decoration: BoxDecoration(
-            color: AppColors.primary.withValues(alpha: 0.06),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-                color: AppColors.primary.withValues(alpha: 0.25), width: 1.5),
-          ),
-          child: Column(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                    color: AppColors.primary.withValues(alpha: 0.12),
-                    shape: BoxShape.circle),
-                child: const Icon(Icons.upload_rounded,
-                    size: 22, color: AppColors.primary),
-              ),
-              const SizedBox(height: 8),
-              const Text('Upload Receipt',
-                  style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.primary)),
-              const SizedBox(height: 2),
-              Text('Tap to choose from gallery',
-                  style: TextStyle(fontSize: 11, color: AppColors.textHint)),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-          color: AppColors.surfaceVariant,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.border)),
-      child: Row(children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(10)),
-          child: const Icon(Icons.receipt_long_rounded,
-              size: 20, color: AppColors.primary),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: GestureDetector(
-            onTap: onView,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  fileName ?? '',
-                  style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.primary,
-                      decoration: TextDecoration.underline),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text('Tap to preview',
-                    style: TextStyle(fontSize: 11, color: AppColors.textHint)),
-              ],
-            ),
-          ),
-        ),
-        GestureDetector(
-          onTap: onRemove,
-          child: Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-                color: AppColors.error.withValues(alpha: 0.10),
-                shape: BoxShape.circle),
-            child: const Icon(Icons.close_rounded,
-                size: 14, color: AppColors.error),
-          ),
-        ),
-      ]),
-    );
-  }
-}
-
-// ── Atomic Layout Building Blocks ─────────────────────────────────────────────
-
-class _FieldLabel extends StatelessWidget {
-  final String text;
-  final String? hint;
-  const _FieldLabel(this.text, {this.hint});
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 5),
-        child: Row(
-          children: [
-            Text(
-              text,
-              style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textSecondary,
-                  letterSpacing: 0.4),
-            ),
-            if (hint != null) ...[
-              const SizedBox(width: 5),
-              Text(
-                hint!,
-                style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w400,
-                    color: AppColors.textSecondary),
-              ),
-            ],
-          ],
-        ),
-      );
-}
-
-class _Pad extends StatelessWidget {
-  final Widget child;
-  const _Pad({required this.child});
-
-  @override
-  Widget build(BuildContext context) =>
-      Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 0), child: child);
-}
-
-class _SectionHeader extends StatelessWidget {
-  final String label;
-  final VoidCallback onAdd;
-
-  const _SectionHeader({required this.label, required this.onAdd});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
-      child: Row(children: [
-        Text(label,
-            style: const TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textSecondary,
-                letterSpacing: 1.2)),
-        const Spacer(),
-        GestureDetector(
-          onTap: onAdd,
-          child: Container(
-            width: 26,
-            height: 26,
-            decoration: const BoxDecoration(
-                color: AppColors.charcoal, shape: BoxShape.circle),
-            child: const Icon(Icons.add_rounded, size: 14, color: Colors.white),
-          ),
-        ),
-      ]),
-    );
-  }
-}
-
-class _ColHeader extends StatelessWidget {
-  final String text;
-  final bool center;
-  const _ColHeader(this.text, {this.center = false});
-
-  @override
-  Widget build(BuildContext context) => Text(
-        text,
-        textAlign: center ? TextAlign.center : TextAlign.start,
-        style: const TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textHint,
-            letterSpacing: 0.2),
-      );
-}
-
-class _Tile extends StatelessWidget {
-  final Widget child;
-  const _Tile({required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border)),
-      child: child,
-    );
-  }
-}
-
-class _TotalLine extends StatelessWidget {
-  final String label;
-  final String value;
-  const _TotalLine({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label,
-              style: const TextStyle(
-                  fontSize: 12, color: AppColors.textSecondary)),
-          Text(value,
-              style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.textPrimary)),
-        ],
-      ),
-    );
-  }
-}
-
-class _ErrorBanner extends StatelessWidget {
-  final String message;
-  const _ErrorBanner({required this.message});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.error.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.error.withValues(alpha: 0.25)),
-      ),
-      child: Row(children: [
-        const Icon(Icons.info_outline_rounded,
-            size: 15, color: AppColors.error),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(message,
-              style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.error,
-                  fontWeight: FontWeight.w500)),
-        ),
-      ]),
-    );
-  }
-}
-
-// ── Field Widgets ─────────────────────────────────────────────────────────────
-
-class _Field extends StatelessWidget {
-  final TextEditingController controller;
-  final String hint;
-  final String? prefix;
-  final String? errorText;
-  final TextInputType? keyboardType;
-  final List<TextInputFormatter>? inputFormatters;
-  final ValueChanged<String>? onChanged;
-  final bool large;
-  final bool enabled;
-
-  const _Field({
-    required this.controller,
-    required this.hint,
-    this.prefix,
-    this.errorText,
-    this.keyboardType,
-    this.inputFormatters,
-    this.onChanged,
-    this.large = false,
-    this.enabled = true,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final isInvalid = errorText != null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        TextField(
-          controller: controller,
-          keyboardType: keyboardType,
-          inputFormatters: inputFormatters,
-          onChanged: onChanged,
-          enabled: enabled,
-          style: TextStyle(
-              fontSize: large ? 18 : 14,
-              fontWeight: large ? FontWeight.w700 : FontWeight.w500,
-              color: enabled ? AppColors.textPrimary : AppColors.textHint),
-          decoration: InputDecoration(
-            hintText: hint,
-            prefixText: prefix,
-            hintStyle:
-                TextStyle(fontSize: large ? 16 : 14, color: AppColors.textHint),
-            prefixStyle: TextStyle(
-                fontSize: large ? 16 : 14,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textSecondary),
-            contentPadding:
-                EdgeInsets.symmetric(horizontal: 14, vertical: large ? 14 : 12),
-            border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(
-                    color: isInvalid ? AppColors.error : AppColors.border,
-                    width: isInvalid ? 1.5 : 1.0)),
-            enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(
-                    color: isInvalid ? AppColors.error : AppColors.border,
-                    width: isInvalid ? 1.5 : 1.0)),
-            disabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: const BorderSide(color: AppColors.border)),
-            focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide(
-                    color: isInvalid ? AppColors.error : AppColors.charcoal,
-                    width: 1.8)),
-            filled: true,
-            fillColor: enabled ? AppColors.surface : AppColors.surfaceVariant,
-          ),
-        ),
-        if (isInvalid)
-          Padding(
-            padding: const EdgeInsets.only(left: 6, top: 4),
-            child: Text(
-              errorText!,
-              style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.error,
-                  fontWeight: FontWeight.w500),
-            ),
-          )
-      ],
-    );
-  }
-}
-
-class _InlineField extends StatelessWidget {
-  final TextEditingController controller;
-  final String hint;
-  final TextInputType? keyboardType;
-  final List<TextInputFormatter>? inputFormatters;
-  final ValueChanged<String>? onChanged;
-  final TextAlign textAlign;
-  final String? suffix;
-  final bool enabled;
-  final bool hasError;
-
-  const _InlineField({
-    required this.controller,
-    required this.hint,
-    this.keyboardType,
-    this.inputFormatters,
-    this.onChanged,
-    this.textAlign = TextAlign.start,
-    this.suffix,
-    this.enabled = true,
-    this.hasError = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: controller,
-      keyboardType: keyboardType,
-      inputFormatters: inputFormatters,
-      onChanged: onChanged,
-      textAlign: textAlign,
-      enabled: enabled,
-      style: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
-          color: AppColors.textPrimary),
-      decoration: InputDecoration(
-        hintText: hint,
-        suffixText: suffix,
-        hintStyle: const TextStyle(fontSize: 11, color: AppColors.textHint),
-        suffixStyle:
-            const TextStyle(fontSize: 11, color: AppColors.textSecondary),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: BorderSide(
-                color: hasError ? AppColors.error : AppColors.border,
-                width: hasError ? 1.2 : 1.0)),
-        enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: BorderSide(
-                color: hasError ? AppColors.error : AppColors.border,
-                width: hasError ? 1.2 : 1.0)),
-        disabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: const BorderSide(color: AppColors.border)),
-        focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(8),
-            borderSide: BorderSide(
-                color: hasError ? AppColors.error : AppColors.charcoal,
-                width: 1.5)),
-        filled: true,
-        fillColor: enabled ? AppColors.surface : AppColors.surfaceVariant,
-      ),
-    );
-  }
-}
-
-class _Dropdown<T> extends StatelessWidget {
-  final T? value;
-  final List<T> items;
-  final String Function(T) labelOf;
-  final ValueChanged<T?> onChanged;
-  final String? hint;
-  final bool nullable;
-
-  const _Dropdown({
-    required this.value,
-    required this.items,
-    required this.labelOf,
-    required this.onChanged,
-    this.hint,
-    this.nullable = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<T>(
-          value: value,
-          isExpanded: true,
-          dropdownColor: AppColors.surface,
-          hint: hint != null
-              ? Text(hint!,
-                  style:
-                      const TextStyle(fontSize: 13, color: AppColors.textHint))
-              : null,
-          style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: AppColors.textPrimary),
-          icon: const Icon(Icons.keyboard_arrow_down_rounded,
-              size: 18, color: AppColors.textSecondary),
-          items: [
-            if (nullable)
-              DropdownMenuItem<T>(
-                value: null,
-                child: Text(hint ?? '—',
-                    style: const TextStyle(
-                        fontSize: 13, color: AppColors.textHint)),
-              ),
-            ...items.map((item) => DropdownMenuItem<T>(
-                  value: item,
-                  child: Text(labelOf(item), overflow: TextOverflow.ellipsis),
-                )),
-          ],
-          onChanged: onChanged,
-        ),
-      ),
-    );
-  }
-}
-
-// ── Tax Relief Picker ─────────────────────────────────────────────────────────
-
-class _TaxReliefPickerField extends StatelessWidget {
-  final String? selectedCode;
-  final ValueChanged<String?> onChanged;
-
-  const _TaxReliefPickerField({
-    required this.selectedCode,
-    required this.onChanged,
-  });
-
-  String _labelFor(String? code) {
-    if (code == null) return 'None / Not Applicable';
-    try {
-      return _kSelectableTaxRelief
-          .firstWhere((e) => e.code == code)
-          .label
-          .trim();
-    } catch (_) {
-      return code;
-    }
-  }
-
-  Future<void> _open(BuildContext context) async {
-    final result = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _TaxReliefPickerSheet(selectedCode: selectedCode),
-    );
-    if (result != null) {
-      onChanged(result == _kNoneTaxCode ? null : result);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final label = _labelFor(selectedCode);
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => _open(context),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: selectedCode == null
-                        ? AppColors.textHint
-                        : AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              const Icon(Icons.keyboard_arrow_down_rounded,
-                  size: 18, color: AppColors.textSecondary),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TaxReliefPickerSheet extends StatefulWidget {
-  final String? selectedCode;
-  const _TaxReliefPickerSheet({required this.selectedCode});
-
-  @override
-  State<_TaxReliefPickerSheet> createState() => _TaxReliefPickerSheetState();
-}
-
-class _TaxReliefPickerSheetState extends State<_TaxReliefPickerSheet> {
-  final _searchCtrl = TextEditingController();
-  String _query = '';
-
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final query = _query.trim().toLowerCase();
-    final isSearching = query.isNotEmpty;
-    final matchedLeaves = isSearching
-        ? _kSelectableTaxRelief
-            .where((e) => e.label.toLowerCase().contains(query))
-            .toList()
-        : const <_TaxReliefEntry>[];
-
-    return SafeArea(
-      top: false,
-      child: Container(
-        height: MediaQuery.of(context).size.height * 0.82,
-        decoration: const BoxDecoration(
-          color: AppColors.background,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-        ),
-        child: Column(
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: AppColors.border,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Tax Relief Category',
-                  style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: TextField(
-                controller: _searchCtrl,
-                autofocus: false,
-                onChanged: (v) => setState(() => _query = v),
-                style: const TextStyle(fontSize: 13),
-                decoration: InputDecoration(
-                  hintText: 'Search categories',
-                  hintStyle:
-                      const TextStyle(fontSize: 13, color: AppColors.textHint),
-                  prefixIcon: const Icon(Icons.search_rounded,
-                      size: 18, color: AppColors.textSecondary),
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                  filled: true,
-                  fillColor: AppColors.surface,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: AppColors.border),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: AppColors.border),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide:
-                        const BorderSide(color: AppColors.charcoal, width: 1.5),
-                  ),
-                ),
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-                children: [
-                  if (!isSearching)
-                    _TaxPickerTile(
-                      label: 'None / Not Applicable',
-                      selected: widget.selectedCode == null,
-                      onTap: () => Navigator.pop(context, _kNoneTaxCode),
-                    ),
-                  if (isSearching && matchedLeaves.isEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 40),
-                      child: Center(
-                        child: Text('No matching categories',
-                            style: TextStyle(
-                                fontSize: 13, color: AppColors.textHint)),
-                      ),
-                    ),
-                  if (isSearching)
-                    ...matchedLeaves.map((e) => _TaxPickerTile(
-                          label: e.label.trim(),
-                          selected: widget.selectedCode == e.code,
-                          onTap: () => Navigator.pop(context, e.code),
-                        ))
-                  else
-                    ..._kTaxReliefEntries.map((e) {
-                      if (e.isHeader) {
-                        return Padding(
-                          padding: const EdgeInsets.fromLTRB(10, 16, 10, 6),
-                          child: Text(
-                            e.label.trim(),
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textSecondary,
-                              letterSpacing: 0.4,
-                            ),
-                          ),
-                        );
-                      }
-                      return _TaxPickerTile(
-                        label: e.label.trim(),
-                        selected: widget.selectedCode == e.code,
-                        onTap: () => Navigator.pop(context, e.code),
-                      );
-                    }),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _TaxPickerTile extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _TaxPickerTile({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 2),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            color: selected
-                ? AppColors.charcoal.withValues(alpha: 0.06)
-                : AppColors.surface,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: selected ? AppColors.charcoal : AppColors.border,
-              width: selected ? 1.3 : 1.0,
-            ),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              if (selected)
-                const Icon(Icons.check_circle_rounded,
-                    size: 18, color: AppColors.charcoal),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
