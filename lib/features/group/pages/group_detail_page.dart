@@ -92,6 +92,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                 ),
                 GroupBalanceTab(
                   groupId: widget.groupId,
+                  groupName: widget.groupName,
                   baseCurrency: widget.baseCurrency,
                   bottomPadding: 96,
                 ),
