@@ -7,7 +7,7 @@ import 'expense_form_widgets.dart' show kExpenseMonths, expenseRound2;
 import 'payment_form_template.dart' show PaymentEditSeed, PaymentFormTemplate;
 
 // ─────────────────────────────────────────────────────────────────────────────
-// GroupBalanceTab
+// GroupHomeTab
 //
 // Shows:
 //   1. Two top metrics — how much the current user is owed, and how much
@@ -25,13 +25,13 @@ import 'payment_form_template.dart' show PaymentEditSeed, PaymentFormTemplate;
 // the number of transactions shown.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class GroupBalanceTab extends StatefulWidget {
+class GroupHomeTab extends StatefulWidget {
   final String groupId;
   final String groupName;
   final String baseCurrency;
   final double bottomPadding;
 
-  const GroupBalanceTab({
+  const GroupHomeTab({
     super.key,
     required this.groupId,
     required this.groupName,
@@ -40,10 +40,10 @@ class GroupBalanceTab extends StatefulWidget {
   });
 
   @override
-  State<GroupBalanceTab> createState() => GroupBalanceTabState();
+  State<GroupHomeTab> createState() => GroupHomeTabState();
 }
 
-class GroupBalanceTabState extends State<GroupBalanceTab> {
+class GroupHomeTabState extends State<GroupHomeTab> {
   final _client = Supabase.instance.client;
   final _uuid = const Uuid();
 
@@ -55,6 +55,9 @@ class GroupBalanceTabState extends State<GroupBalanceTab> {
   String? _myMemberId;
 
   List<_DebtEdge> _debts = [];
+
+  double _myExpenses = 0;
+  double _groupExpenses = 0;
 
   double _iAmOwed = 0;
   double _iOwe = 0;
@@ -95,9 +98,19 @@ class GroupBalanceTabState extends State<GroupBalanceTab> {
       // `expense.group_id` filter could behave unpredictably against them.)
       final expenseIdsRaw = await _client
           .from('expense')
-          .select('expense_id')
+          .select('expense_id, converted_amount, total_amount, paid_by')
           .eq('group_id', widget.groupId);
-      final expenseIds = List<Map<String, dynamic>>.from(expenseIdsRaw as List)
+      // ── Expense metrics ───────────────────────────────────────────────────
+      double groupTotal = 0;
+      double myTotal = 0;
+      for (final e in expenseIdsRaw as List) {
+        final amt =
+            ((e['converted_amount'] ?? e['total_amount']) as num).toDouble();
+        groupTotal += amt;
+        if ((e['paid_by'] as String?) == myMemberId) myTotal += amt;
+      }
+
+      final expenseIds = List<Map<String, dynamic>>.from(expenseIdsRaw)
           .map((e) => e['expense_id'] as String)
           .toList();
 
@@ -229,6 +242,8 @@ class GroupBalanceTabState extends State<GroupBalanceTab> {
         setState(() {
           _memberMap = memberMap;
           _myMemberId = myMemberId;
+          _myExpenses = myTotal;
+          _groupExpenses = groupTotal;
           _debts = simplifiedDebts;
           _iAmOwed = iAmOwed;
           _iOwe = iOwe;
@@ -354,10 +369,40 @@ class GroupBalanceTabState extends State<GroupBalanceTab> {
               ),
             )
           else ...[
-            // ── Metrics ──────────────────────────────────────────────────
+            // ── Expense Metrics ───────────────────────────────────────────
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _MetricCard(
+                        label: 'My Expenses',
+                        amount: _myExpenses,
+                        currency: widget.baseCurrency,
+                        icon: Icons.person_rounded,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _MetricCard(
+                        label: 'Group Total',
+                        amount: _groupExpenses,
+                        currency: widget.baseCurrency,
+                        icon: Icons.group_rounded,
+                        color: AppColors.charcoal,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            // ── Metrics ──────────────────────────────────────────────────
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
                 child: Row(
                   children: [
                     Expanded(
@@ -482,7 +527,74 @@ class _DebtEdge {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Metric card
+// Expense metric card (My Expenses / Group Total)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _MetricCard extends StatelessWidget {
+  final String label;
+  final double amount;
+  final String currency;
+  final IconData icon;
+  final Color color;
+
+  const _MetricCard({
+    required this.label,
+    required this.amount,
+    required this.currency,
+    required this.icon,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border, width: 0.8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 14, color: color),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(label,
+                    style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textSecondary)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '$currency ${amount.toStringAsFixed(2)}',
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Balance metric card (You're Owed / You Owe)
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _BalanceMetricCard extends StatelessWidget {

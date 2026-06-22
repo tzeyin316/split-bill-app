@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import 'group_activity_tab.dart';
-import 'group_balance_tab.dart';
+import 'group_home_tab.dart';
 import 'group_analysis_tab.dart';
 import 'add_expense_sheet.dart';
 import 'add_payment_sheet.dart';
@@ -26,11 +26,11 @@ class GroupDetailPage extends StatefulWidget {
 class _GroupDetailPageState extends State<GroupDetailPage> {
   int _tabIndex = 0;
 
-  static const _tabs = ['Activity', 'Balance', 'Analysis'];
+  static const _tabs = ['Home', 'Activity', 'Analysis'];
   static const _icons = [
+    Icons.home_rounded,
     Icons.receipt_long_rounded,
-    Icons.account_balance_wallet_rounded,
-    Icons.bar_chart_rounded,
+    Icons.bar_chart_rounded, // Keeps Analysis icon
   ];
 
   // Key lets us call refresh from outside the tab widget
@@ -83,14 +83,14 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
             child: IndexedStack(
               index: _tabIndex,
               children: [
-                GroupActivityTab(
-                  key: _activityKey,
+                GroupHomeTab(
                   groupId: widget.groupId,
                   groupName: widget.groupName,
                   baseCurrency: widget.baseCurrency,
                   bottomPadding: 96,
                 ),
-                GroupBalanceTab(
+                GroupActivityTab(
+                  key: _activityKey,
                   groupId: widget.groupId,
                   groupName: widget.groupName,
                   baseCurrency: widget.baseCurrency,

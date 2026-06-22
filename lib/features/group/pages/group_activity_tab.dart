@@ -43,8 +43,6 @@ class GroupActivityTabState extends State<GroupActivityTab> {
   bool _loading = true;
   String? _error;
 
-  double _myExpenses = 0;
-  double _groupExpenses = 0;
   List<_FeedItem> _feed = [];
 
   // member_id → display_name (needed for detail/edit sheets)
@@ -170,23 +168,11 @@ class GroupActivityTabState extends State<GroupActivityTab> {
 
       items.sort((a, b) => b.date.compareTo(a.date));
 
-      // ── Metrics ───────────────────────────────────────────────────────────
-      double groupTotal = 0;
-      double myTotal = 0;
-      for (final e in expensesRaw) {
-        final amt =
-            ((e['converted_amount'] ?? e['total_amount']) as num).toDouble();
-        groupTotal += amt;
-        if ((e['paid_by'] as String?) == myMemberId) myTotal += amt;
-      }
-
       if (mounted) {
         setState(() {
           _memberMap = memberMap;
           _memberUserMap = memberUserMap;
           _myMemberId = myMemberId;
-          _myExpenses = myTotal;
-          _groupExpenses = groupTotal;
           _feed = items;
           _loading = false;
         });
@@ -309,36 +295,6 @@ class GroupActivityTabState extends State<GroupActivityTab> {
               ),
             )
           else ...[
-            // ── Metrics ──────────────────────────────────────────────────────
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _MetricCard(
-                        label: 'My Expenses',
-                        amount: _myExpenses,
-                        currency: widget.baseCurrency,
-                        icon: Icons.person_rounded,
-                        iconColor: AppColors.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _MetricCard(
-                        label: 'Group Total',
-                        amount: _groupExpenses,
-                        currency: widget.baseCurrency,
-                        icon: Icons.group_rounded,
-                        iconColor: AppColors.charcoal,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-
             // ── Filter chips ──────────────────────────────────────────────
             SliverToBoxAdapter(
               child: Padding(
@@ -1976,73 +1932,6 @@ class _PaymentRecord {
     required this.oriAmount,
     required this.oriCurrency,
   });
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Metric card
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _MetricCard extends StatelessWidget {
-  final String label;
-  final double amount;
-  final String currency;
-  final IconData icon;
-  final Color iconColor;
-
-  const _MetricCard({
-    required this.label,
-    required this.amount,
-    required this.currency,
-    required this.icon,
-    required this.iconColor,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border, width: 0.8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: iconColor.withValues(alpha: 0.1),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(icon, size: 14, color: iconColor),
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(label,
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textSecondary)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            '$currency ${amount.toStringAsFixed(2)}',
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
