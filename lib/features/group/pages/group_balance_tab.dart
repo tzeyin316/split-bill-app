@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/theme/app_theme.dart';
 import 'expense_form_widgets.dart' show kExpenseMonths, expenseRound2;
+import 'payment_form_template.dart' show PaymentEditSeed, PaymentFormTemplate;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GroupBalanceTab
@@ -13,7 +14,8 @@ import 'expense_form_widgets.dart' show kExpenseMonths, expenseRound2;
 //      the current user owes — derived from a simplified group debt graph.
 //   2. A simplified "who owes who" list for the whole group (not just the
 //      current user), tapping into a detail sheet to request or settle.
-//   3. A chronological list of past payments (who paid who, how much).
+//
+// Payment history has moved to GroupActivityTab.
 //
 // Debt simplification: every `split` row says debtor owes creditor an
 // amount; every `payment` row reduces what `from` owes `to`. These are
@@ -53,7 +55,6 @@ class GroupBalanceTabState extends State<GroupBalanceTab> {
   String? _myMemberId;
 
   List<_DebtEdge> _debts = [];
-  List<_PaymentRecord> _payments = [];
 
   double _iAmOwed = 0;
   double _iOwe = 0;
@@ -107,14 +108,11 @@ class GroupBalanceTabState extends State<GroupBalanceTab> {
               .select('debtor_id, creditor_id, converted_amt_owed')
               .inFilter('expense_id', expenseIds);
 
-      // ── Payments ──────────────────────────────────────────────────────────
+      // ── Payments (for balance netting only — history lives in Activity tab)
       final paymentsRaw = await _client
           .from('payment')
-          .select('payment_id, payment_date, description, from_member_id, '
-              'to_member_id, converted_amount, ori_amount, currency, '
-              'exchange_rate')
-          .eq('group_id', widget.groupId)
-          .order('payment_date', ascending: false);
+          .select('payment_id, from_member_id, to_member_id, converted_amount')
+          .eq('group_id', widget.groupId);
 
       // ── Net balances: net[a][b] = how much a owes b (can be negative) ──────
       final net = <String, Map<String, double>>{};
@@ -132,29 +130,13 @@ class GroupBalanceTabState extends State<GroupBalanceTab> {
         addOwed(debtor, creditor, amt);
       }
 
-      final payments = <_PaymentRecord>[];
       for (final p in paymentsRaw as List) {
         final from = p['from_member_id'] as String?;
         final to = p['to_member_id'] as String?;
         if (from == null || to == null) continue;
-        final convertedAmt =
-            (p['converted_amount'] as num?)?.toDouble() ?? 0;
+        final convertedAmt = (p['converted_amount'] as num?)?.toDouble() ?? 0;
         // A payment from→to reduces what `from` owes `to`.
         addOwed(from, to, -convertedAmt);
-
-        payments.add(_PaymentRecord(
-          id: p['payment_id'] as String,
-          date: DateTime.tryParse(p['payment_date'] as String? ?? '') ??
-              DateTime.now(),
-          description: p['description'] as String? ?? '',
-          fromId: from,
-          toId: to,
-          fromName: memberMap[from] ?? 'Unknown',
-          toName: memberMap[to] ?? 'Unknown',
-          amount: convertedAmt,
-          oriAmount: (p['ori_amount'] as num?)?.toDouble() ?? convertedAmt,
-          oriCurrency: p['currency'] as String? ?? widget.baseCurrency,
-        ));
       }
 
       // Collapse a→b and b→a into one direction per pair.
@@ -197,8 +179,7 @@ class GroupBalanceTabState extends State<GroupBalanceTab> {
       creditors.sort((a, b) => b.value.compareTo(a.value));
 
       final mutableDebtors = debtors.map((e) => [e.key, e.value]).toList();
-      final mutableCreditors =
-          creditors.map((e) => [e.key, e.value]).toList();
+      final mutableCreditors = creditors.map((e) => [e.key, e.value]).toList();
 
       final simplifiedDebts = <_DebtEdge>[];
       int di = 0, ci = 0;
@@ -233,8 +214,6 @@ class GroupBalanceTabState extends State<GroupBalanceTab> {
         return b.amount.compareTo(a.amount);
       });
 
-      payments.sort((a, b) => b.date.compareTo(a.date));
-
       final iAmOwed = myMemberId == null
           ? 0.0
           : simplifiedDebts
@@ -251,7 +230,6 @@ class GroupBalanceTabState extends State<GroupBalanceTab> {
           _memberMap = memberMap;
           _myMemberId = myMemberId;
           _debts = simplifiedDebts;
-          _payments = payments;
           _iAmOwed = iAmOwed;
           _iOwe = iOwe;
           _loading = false;
@@ -277,18 +255,6 @@ class GroupBalanceTabState extends State<GroupBalanceTab> {
         baseCurrency: widget.baseCurrency,
         myMemberId: _myMemberId,
         onSettled: _recordPayment,
-      ),
-    );
-  }
-
-  void _openPaymentDetail(_PaymentRecord payment) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _PaymentDetailSheet(
-        payment: payment,
-        baseCurrency: widget.baseCurrency,
       ),
     );
   }
@@ -436,7 +402,8 @@ class GroupBalanceTabState extends State<GroupBalanceTab> {
             if (_debts.isEmpty)
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 24, bottom: 8),
+                  padding: EdgeInsets.only(
+                      bottom: widget.bottomPadding + 24, top: 24),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -467,7 +434,8 @@ class GroupBalanceTabState extends State<GroupBalanceTab> {
               )
             else
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                padding:
+                    EdgeInsets.fromLTRB(20, 0, 20, widget.bottomPadding + 16),
                 sliver: SliverList(
                   delegate: SliverChildBuilderDelegate(
                     (_, i) {
@@ -486,94 +454,10 @@ class GroupBalanceTabState extends State<GroupBalanceTab> {
                   ),
                 ),
               ),
-
-            // ── Payment history section ─────────────────────────────────
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
-                child: Text(
-                  'Payment History',
-                  style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textSecondary,
-                      letterSpacing: 0.3),
-                ),
-              ),
-            ),
-
-            if (_payments.isEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.only(bottom: widget.bottomPadding + 24),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 20),
-                    child: Text(
-                      'No payments recorded yet.',
-                      style: TextStyle(
-                          fontSize: 13, color: AppColors.textHint),
-                    ),
-                  ),
-                ),
-              )
-            else
-              SliverPadding(
-                padding:
-                    EdgeInsets.fromLTRB(20, 0, 20, widget.bottomPadding + 16),
-                sliver: SliverList(
-                  delegate: SliverChildBuilderDelegate(
-                    (_, i) {
-                      final payment = _payments[i];
-                      final showDateHeader = i == 0 ||
-                          !_sameDay(_payments[i - 1].date, payment.date);
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (showDateHeader) ...[
-                            if (i != 0) const SizedBox(height: 16),
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Text(
-                                _formatDateHeader(payment.date),
-                                style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.textHint,
-                                    letterSpacing: 0.3),
-                              ),
-                            ),
-                          ],
-                          GestureDetector(
-                            onTap: () => _openPaymentDetail(payment),
-                            child: _PaymentHistoryTile(
-                              payment: payment,
-                              baseCurrency: widget.baseCurrency,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-                      );
-                    },
-                    childCount: _payments.length,
-                  ),
-                ),
-              ),
           ],
         ],
       ),
     );
-  }
-
-  bool _sameDay(DateTime a, DateTime b) =>
-      a.year == b.year && a.month == b.month && a.day == b.day;
-
-  String _formatDateHeader(DateTime d) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
-    final date = DateTime(d.year, d.month, d.day);
-    if (date == today) return 'Today';
-    if (date == today.subtract(const Duration(days: 1))) return 'Yesterday';
-    return '${kExpenseMonths[d.month - 1]} ${d.day}, ${d.year}';
   }
 }
 
@@ -594,32 +478,6 @@ class _DebtEdge {
     required this.debtorName,
     required this.creditorName,
     required this.amount,
-  });
-}
-
-class _PaymentRecord {
-  final String id;
-  final DateTime date;
-  final String description;
-  final String fromId;
-  final String toId;
-  final String fromName;
-  final String toName;
-  final double amount;
-  final double oriAmount;
-  final String oriCurrency;
-
-  const _PaymentRecord({
-    required this.id,
-    required this.date,
-    required this.description,
-    required this.fromId,
-    required this.toId,
-    required this.fromName,
-    required this.toName,
-    required this.amount,
-    required this.oriAmount,
-    required this.oriCurrency,
   });
 }
 
@@ -792,106 +650,6 @@ class _DebtTile extends StatelessWidget {
                 color: AppColors.textHint, size: 18),
           ],
         ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Payment history tile
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _PaymentHistoryTile extends StatelessWidget {
-  final _PaymentRecord payment;
-  final String baseCurrency;
-
-  const _PaymentHistoryTile(
-      {required this.payment, required this.baseCurrency});
-
-  @override
-  Widget build(BuildContext context) {
-    final showConverted = payment.oriCurrency != baseCurrency &&
-        payment.oriAmount != payment.amount;
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border, width: 0.8),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppColors.success.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(Icons.check_rounded,
-                color: AppColors.success, size: 20),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(payment.fromName,
-                          style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textPrimary),
-                          overflow: TextOverflow.ellipsis),
-                    ),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 4),
-                      child: Icon(Icons.arrow_forward_rounded,
-                          size: 12, color: AppColors.textHint),
-                    ),
-                    Flexible(
-                      child: Text(payment.toName,
-                          style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textPrimary),
-                          overflow: TextOverflow.ellipsis),
-                    ),
-                  ],
-                ),
-                if (payment.description.isNotEmpty &&
-                    payment.description != 'Payment')
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(payment.description,
-                        style: const TextStyle(
-                            fontSize: 12, color: AppColors.textSecondary)),
-                  ),
-              ],
-            ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                '$baseCurrency ${payment.amount.toStringAsFixed(2)}',
-                style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.success),
-              ),
-              if (showConverted)
-                Text(
-                  '${payment.oriCurrency} ${payment.oriAmount.toStringAsFixed(2)}',
-                  style: const TextStyle(
-                      fontSize: 11, color: AppColors.textHint),
-                ),
-            ],
-          ),
-        ],
       ),
     );
   }
@@ -1127,187 +885,6 @@ class _PillActionButton extends StatelessWidget {
                     fontSize: 14, fontWeight: FontWeight.w600, color: color)),
           ],
         ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Payment Detail Sheet — read-only record of a single past payment
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _PaymentDetailSheet extends StatelessWidget {
-  final _PaymentRecord payment;
-  final String baseCurrency;
-
-  const _PaymentDetailSheet(
-      {required this.payment, required this.baseCurrency});
-
-  String _formatFullDate(DateTime d) {
-    return '${kExpenseMonths[d.month - 1]} ${d.day}, ${d.year}';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final safeBottom = MediaQuery.of(context).padding.bottom;
-    final showConverted =
-        payment.oriCurrency != baseCurrency && payment.oriAmount != payment.amount;
-
-    return Container(
-      margin: EdgeInsets.fromLTRB(12, 0, 12, 12 + safeBottom),
-      decoration: BoxDecoration(
-        color: AppColors.background,
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  GestureDetector(
-                    onTap: () => Navigator.pop(context),
-                    child: Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: AppColors.surfaceVariant,
-                        border: Border.all(color: AppColors.border, width: 1),
-                      ),
-                      child: const Icon(Icons.close_rounded,
-                          size: 16, color: AppColors.textPrimary),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              // Hero — settled payment, success green.
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: AppColors.success.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                      color: AppColors.success.withValues(alpha: 0.25)),
-                ),
-                child: Column(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: AppColors.success.withValues(alpha: 0.14),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.check_rounded,
-                          color: AppColors.success, size: 18),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      '${payment.fromName} paid ${payment.toName}',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.success),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '$baseCurrency ${payment.amount.toStringAsFixed(2)}',
-                      style: const TextStyle(
-                          fontSize: 30,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary),
-                    ),
-                    if (showConverted)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          '${payment.oriCurrency} ${payment.oriAmount.toStringAsFixed(2)}',
-                          style: const TextStyle(
-                              fontSize: 13, color: AppColors.textSecondary),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
-              Container(
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border, width: 0.8),
-                ),
-                child: Column(
-                  children: [
-                    _PaymentDetailRow(label: 'From', value: payment.fromName),
-                    const Divider(
-                        height: 1,
-                        indent: 14,
-                        endIndent: 14,
-                        color: AppColors.border),
-                    _PaymentDetailRow(label: 'To', value: payment.toName),
-                    const Divider(
-                        height: 1,
-                        indent: 14,
-                        endIndent: 14,
-                        color: AppColors.border),
-                    _PaymentDetailRow(
-                        label: 'Date', value: _formatFullDate(payment.date)),
-                    if (payment.description.isNotEmpty &&
-                        payment.description != 'Payment') ...[
-                      const Divider(
-                          height: 1,
-                          indent: 14,
-                          endIndent: 14,
-                          color: AppColors.border),
-                      _PaymentDetailRow(
-                          label: 'Note', value: payment.description),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PaymentDetailRow extends StatelessWidget {
-  final String label;
-  final String value;
-
-  const _PaymentDetailRow({required this.label, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label,
-              style: const TextStyle(
-                  fontSize: 13, color: AppColors.textSecondary)),
-          const SizedBox(width: 16),
-          Flexible(
-            child: Text(value,
-                textAlign: TextAlign.end,
-                style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.textPrimary)),
-          ),
-        ],
       ),
     );
   }

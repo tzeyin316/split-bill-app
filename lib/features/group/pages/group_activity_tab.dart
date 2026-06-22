@@ -4,8 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../data/services/currency_api.dart';
 import 'add_expense_sheet.dart';
 import 'expense_form_widgets.dart';
+import 'payment_form_template.dart' show PaymentEditSeed, PaymentFormTemplate;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Filter enum
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum _ActivityFilter { all, expenses, payments }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GroupActivityTab
@@ -45,7 +53,31 @@ class GroupActivityTabState extends State<GroupActivityTab> {
   Map<String, String> _memberUserMap = {};
   String? _myMemberId;
 
+  _ActivityFilter _activeFilter = _ActivityFilter.all;
+
   String get _userId => _client.auth.currentUser?.id ?? '';
+
+  List<_FeedItem> get _filteredFeed {
+    switch (_activeFilter) {
+      case _ActivityFilter.expenses:
+        return _feed.where((i) => i.isExpense).toList();
+      case _ActivityFilter.payments:
+        return _feed.where((i) => !i.isExpense).toList();
+      case _ActivityFilter.all:
+        return _feed;
+    }
+  }
+
+  String get _sectionHeader {
+    switch (_activeFilter) {
+      case _ActivityFilter.expenses:
+        return _feed.any((i) => i.isExpense) ? 'Expenses' : '';
+      case _ActivityFilter.payments:
+        return _feed.any((i) => !i.isExpense) ? 'Payments' : '';
+      case _ActivityFilter.all:
+        return _feed.isEmpty ? '' : 'Activity';
+    }
+  }
 
   @override
   void initState() {
@@ -185,6 +217,33 @@ class GroupActivityTabState extends State<GroupActivityTab> {
     );
   }
 
+  void _openPaymentDetail(_FeedItem item) {
+    // Build a _PaymentRecord-equivalent from the _FeedItem payment data.
+    final record = _PaymentRecord(
+      id: item.id,
+      date: item.date,
+      description: item.description,
+      fromId: item.fromId,
+      toId: item.toId,
+      fromName: item.from,
+      toName: item.to,
+      amount: item.amount,
+      oriAmount: item.oriAmount,
+      oriCurrency: item.oriCurrency,
+    );
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _PaymentDetailSheet(
+        payment: record,
+        baseCurrency: widget.baseCurrency,
+        groupId: widget.groupId,
+        onMutated: _load,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return RefreshIndicator(
@@ -280,12 +339,46 @@ class GroupActivityTabState extends State<GroupActivityTab> {
               ),
             ),
 
+            // ── Filter chips ──────────────────────────────────────────────
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _FilterChip(
+                        label: 'All',
+                        selected: _activeFilter == _ActivityFilter.all,
+                        onTap: () =>
+                            setState(() => _activeFilter = _ActivityFilter.all),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'Expenses',
+                        selected: _activeFilter == _ActivityFilter.expenses,
+                        onTap: () => setState(
+                            () => _activeFilter = _ActivityFilter.expenses),
+                      ),
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: 'Payments',
+                        selected: _activeFilter == _ActivityFilter.payments,
+                        onTap: () => setState(
+                            () => _activeFilter = _ActivityFilter.payments),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
             // ── Section header ────────────────────────────────────────────
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 24, 20, 10),
                 child: Text(
-                  _feed.isEmpty ? '' : 'Expense History',
+                  _sectionHeader,
                   style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -296,7 +389,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
             ),
 
             // ── Feed ─────────────────────────────────────────────────────
-            if (_feed.isEmpty)
+            if (_filteredFeed.isEmpty)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 40),
@@ -314,16 +407,28 @@ class GroupActivityTabState extends State<GroupActivityTab> {
                             color: AppColors.primary, size: 26),
                       ),
                       const SizedBox(height: 14),
-                      const Text('No activity yet',
-                          style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textPrimary)),
+                      Text(
+                        _activeFilter == _ActivityFilter.all
+                            ? 'No activity yet'
+                            : _activeFilter == _ActivityFilter.expenses
+                                ? 'No expenses yet'
+                                : 'No payments yet',
+                        style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textPrimary),
+                      ),
                       const SizedBox(height: 6),
-                      const Text('Add an expense or payment to get started.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              fontSize: 13, color: AppColors.textSecondary)),
+                      Text(
+                        _activeFilter == _ActivityFilter.all
+                            ? 'Add an expense or payment to get started.'
+                            : _activeFilter == _ActivityFilter.expenses
+                                ? 'No expenses recorded for this group.'
+                                : 'No payments recorded for this group.',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            fontSize: 13, color: AppColors.textSecondary),
+                      ),
                     ],
                   ),
                 ),
@@ -335,9 +440,10 @@ class GroupActivityTabState extends State<GroupActivityTab> {
                 sliver: SliverList(
                   delegate: SliverChildBuilderDelegate(
                     (_, i) {
-                      final item = _feed[i];
+                      final filtered = _filteredFeed;
+                      final item = filtered[i];
                       final showDateHeader =
-                          i == 0 || !_sameDay(_feed[i - 1].date, item.date);
+                          i == 0 || !_sameDay(filtered[i - 1].date, item.date);
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -358,7 +464,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
                           GestureDetector(
                             onTap: item.isExpense
                                 ? () => _openExpenseDetail(item)
-                                : null,
+                                : () => _openPaymentDetail(item),
                             child: item.isExpense
                                 ? _ExpenseCard(item: item)
                                 : _PaymentCard(item: item),
@@ -367,7 +473,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
                         ],
                       );
                     },
-                    childCount: _feed.length,
+                    childCount: _filteredFeed.length,
                   ),
                 ),
               ),
@@ -387,6 +493,49 @@ class GroupActivityTabState extends State<GroupActivityTab> {
     if (date == today) return 'Today';
     if (date == today.subtract(const Duration(days: 1))) return 'Yesterday';
     return '${kExpenseMonths[d.month - 1]} ${d.day}, ${d.year}';
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Filter chip
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _FilterChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _FilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primary : AppColors.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: selected ? AppColors.primary : AppColors.border,
+            width: 0.8,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: selected ? Colors.white : AppColors.textSecondary,
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -434,7 +583,10 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
 
   Future<void> _loadDetail() async {
     try {
-      final results = await Future.wait([
+      // Future.wait requires a homogeneous list type. Fetch the receipt
+      // separately (it returns Map?  not List) to keep the parallel fetches
+      // typed as Future<List<dynamic>>.
+      final listResults = await Future.wait<List<dynamic>>([
         _client
             .from('item')
             .select('item_id, item_name, quantity, unit_price, converted_price')
@@ -445,27 +597,25 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
             .eq('expense_id', widget.item.id),
         _client
             .from('split')
-            .select(
-                'split_id, debtor_id, creditor_id, amount_owed, converted_amt_owed')
+            .select('debtor_id, amount_owed, converted_amt_owed')
             .eq('expense_id', widget.item.id),
-        _client
-            .from('receipt')
-            .select('receipt_id, local_path, online_path')
-            .eq('expense_id', widget.item.id)
-            .limit(1),
       ]);
 
+      final receipt = await _client
+          .from('receipt')
+          .select('receipt_id, file_path')
+          .eq('expense_id', widget.item.id)
+          .maybeSingle();
+
       if (mounted) {
-        final receipts = results[3] as List;
         setState(() {
-          _items = List<Map<String, dynamic>>.from(results[0] as List);
-          _taxes = List<Map<String, dynamic>>.from(results[1] as List);
-          _splits = List<Map<String, dynamic>>.from(results[2] as List);
-          if (receipts.isNotEmpty) {
-            _receiptId = receipts[0]['receipt_id'] as String?;
-            _receiptOnlinePath = receipts[0]['online_path'] as String?;
-            _receiptLocalPath = receipts[0]['local_path'] as String?;
-          }
+          _items = List<Map<String, dynamic>>.from(listResults[0]);
+          _taxes = List<Map<String, dynamic>>.from(listResults[1]);
+          _splits = List<Map<String, dynamic>>.from(listResults[2]);
+          _receiptOnlinePath =
+              (receipt as Map<String, dynamic>?)?['file_path'] as String?;
+          _receiptId =
+              (receipt as Map<String, dynamic>?)?['receipt_id'] as String?;
           _loadingDetail = false;
         });
       }
@@ -485,8 +635,7 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
                 color: AppColors.textPrimary)),
-        content: const Text(
-            'This will permanently delete the expense and all associated splits, items, and taxes.',
+        content: const Text('This will permanently remove the expense.',
             style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
         actions: [
           TextButton(
@@ -828,6 +977,643 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Payment Detail Sheet — view, edit, or delete a past payment
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _PaymentDetailSheet extends StatefulWidget {
+  final _PaymentRecord payment;
+  final String baseCurrency;
+  final String groupId;
+  final Future<void> Function() onMutated;
+
+  const _PaymentDetailSheet({
+    required this.payment,
+    required this.baseCurrency,
+    required this.groupId,
+    required this.onMutated,
+  });
+
+  @override
+  State<_PaymentDetailSheet> createState() => _PaymentDetailSheetState();
+}
+
+class _PaymentDetailSheetState extends State<_PaymentDetailSheet> {
+  bool _deleting = false;
+
+  String _formatFullDate(DateTime d) =>
+      '${kExpenseMonths[d.month - 1]} ${d.day}, ${d.year}';
+
+  void _openEdit() {
+    final p = widget.payment;
+    Navigator.pop(context); // close detail sheet first
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _EditPaymentSheet(
+        groupId: widget.groupId,
+        baseCurrency: widget.baseCurrency,
+        seed: PaymentEditSeed(
+          paymentId: p.id,
+          fromMemberId: p.fromId,
+          toMemberId: p.toId,
+          oriAmount: p.oriAmount,
+          currency: p.oriCurrency,
+          // exchange_rate not stored on _PaymentRecord; derive it
+          exchangeRate: p.oriCurrency == widget.baseCurrency
+              ? 1.0
+              : (p.oriAmount > 0 ? p.amount / p.oriAmount : 1.0),
+          paymentDate: p.date,
+          description: p.description.isEmpty || p.description == 'Payment'
+              ? null
+              : p.description,
+        ),
+        onSaved: widget.onMutated,
+      ),
+    );
+  }
+
+  Future<void> _confirmDelete() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          'Delete Payment',
+          style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary),
+        ),
+        content: Text(
+          'Remove the payment of ${widget.baseCurrency} '
+          '${widget.payment.amount.toStringAsFixed(2)} from '
+          '${widget.payment.fromName} to ${widget.payment.toName}? '
+          'This will restore the original balance.',
+          style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel',
+                style: TextStyle(color: AppColors.textSecondary)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete',
+                style: TextStyle(
+                    color: AppColors.error, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deleting = true);
+    try {
+      await Supabase.instance.client
+          .from('payment')
+          .delete()
+          .eq('payment_id', widget.payment.id);
+      if (mounted) {
+        Navigator.pop(context);
+        await widget.onMutated();
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _deleting = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Failed to delete payment. Please try again.')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final safeBottom = MediaQuery.of(context).padding.bottom;
+    final p = widget.payment;
+    final showConverted =
+        p.oriCurrency != widget.baseCurrency && p.oriAmount != p.amount;
+
+    return Container(
+      margin: EdgeInsets.fromLTRB(12, 0, 12, 12 + safeBottom),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // ── Header row: edit + delete icons on the right ──────────────
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  // Edit
+                  GestureDetector(
+                    onTap: _deleting ? null : _openEdit,
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppColors.surfaceVariant,
+                        border: Border.all(color: AppColors.border, width: 1),
+                      ),
+                      child: const Icon(Icons.edit_rounded,
+                          size: 15, color: AppColors.textPrimary),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  // Delete
+                  GestureDetector(
+                    onTap: _deleting ? null : _confirmDelete,
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppColors.error.withValues(alpha: 0.08),
+                        border: Border.all(
+                            color: AppColors.error.withValues(alpha: 0.25),
+                            width: 1),
+                      ),
+                      child: _deleting
+                          ? const Padding(
+                              padding: EdgeInsets.all(8),
+                              child: CircularProgressIndicator(
+                                  strokeWidth: 1.5, color: AppColors.error),
+                            )
+                          : const Icon(Icons.delete_rounded,
+                              size: 15, color: AppColors.error),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  // Close
+                  GestureDetector(
+                    onTap: () => Navigator.pop(context),
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: AppColors.surfaceVariant,
+                        border: Border.all(color: AppColors.border, width: 1),
+                      ),
+                      child: const Icon(Icons.close_rounded,
+                          size: 16, color: AppColors.textPrimary),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              // ── Hero card ─────────────────────────────────────────────────
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppColors.success.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                      color: AppColors.success.withValues(alpha: 0.25)),
+                ),
+                child: Column(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: AppColors.success.withValues(alpha: 0.14),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(Icons.check_rounded,
+                          color: AppColors.success, size: 18),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      '${p.fromName} paid ${p.toName}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.success),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '${widget.baseCurrency} ${p.amount.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                          fontSize: 30,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary),
+                    ),
+                    if (showConverted)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          '${p.oriCurrency} ${p.oriAmount.toStringAsFixed(2)}',
+                          style: const TextStyle(
+                              fontSize: 13, color: AppColors.textSecondary),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              // ── Detail rows ───────────────────────────────────────────────
+              Container(
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border, width: 0.8),
+                ),
+                child: Column(
+                  children: [
+                    _PaymentDetailRow(label: 'From', value: p.fromName),
+                    const Divider(
+                        height: 1,
+                        indent: 14,
+                        endIndent: 14,
+                        color: AppColors.border),
+                    _PaymentDetailRow(label: 'To', value: p.toName),
+                    const Divider(
+                        height: 1,
+                        indent: 14,
+                        endIndent: 14,
+                        color: AppColors.border),
+                    _PaymentDetailRow(
+                        label: 'Date', value: _formatFullDate(p.date)),
+                    if (p.description.isNotEmpty &&
+                        p.description != 'Payment') ...[
+                      const Divider(
+                          height: 1,
+                          indent: 14,
+                          endIndent: 14,
+                          color: AppColors.border),
+                      _PaymentDetailRow(label: 'Note', value: p.description),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Edit Payment Sheet — inlined, pre-fills from PaymentEditSeed
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _EditPaymentSheet extends StatefulWidget {
+  final String groupId;
+  final String baseCurrency;
+  final PaymentEditSeed seed;
+  final Future<void> Function() onSaved;
+
+  const _EditPaymentSheet({
+    required this.groupId,
+    required this.baseCurrency,
+    required this.seed,
+    required this.onSaved,
+  });
+
+  @override
+  State<_EditPaymentSheet> createState() => _EditPaymentSheetState();
+}
+
+class _EditPaymentSheetState extends State<_EditPaymentSheet> {
+  final _client = Supabase.instance.client;
+
+  late final TextEditingController _amountCtrl;
+  late final TextEditingController _rateCtrl;
+  late final TextEditingController _descCtrl;
+
+  late String? _fromMemberId;
+  late String? _toMemberId;
+  late String? _selectedCurrency;
+  late DateTime? _date;
+  bool _saving = false;
+  bool _fetchingRate = false;
+
+  String? _amountError;
+  String? _currencyError;
+  String? _fromError;
+  String? _toError;
+  String? _rateError;
+  String? _rateApiError;
+  String? _dateError;
+  String? _saveError;
+
+  List<Map<String, dynamic>> _members = [];
+  bool _loadingMembers = true;
+
+  bool get _sameCurrency =>
+      _selectedCurrency == null || _selectedCurrency == widget.baseCurrency;
+
+  double? get _parsedAmount => double.tryParse(_amountCtrl.text.trim());
+  double? get _parsedRate => double.tryParse(_rateCtrl.text.trim());
+
+  double? get _convertedAmount {
+    final a = _parsedAmount;
+    if (a == null) return null;
+    if (_sameCurrency) return a;
+    final r = _parsedRate;
+    if (r == null || r <= 0) return null;
+    return double.parse((a * r).toStringAsFixed(2));
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final s = widget.seed;
+    _amountCtrl = TextEditingController(text: s.oriAmount.toStringAsFixed(2));
+    _rateCtrl = TextEditingController(
+      text: (s.exchangeRate != 1.0 && s.currency != widget.baseCurrency)
+          ? s.exchangeRate.toStringAsFixed(4)
+          : '',
+    );
+    _descCtrl = TextEditingController(text: s.description ?? '');
+    _fromMemberId = s.fromMemberId;
+    _toMemberId = s.toMemberId;
+    _selectedCurrency = s.currency;
+    _date = s.paymentDate.toLocal();
+    _loadMembers();
+    _amountCtrl.addListener(() => setState(() {}));
+    _rateCtrl.addListener(() => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _amountCtrl.dispose();
+    _rateCtrl.dispose();
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadMembers() async {
+    try {
+      final rows = await _client
+          .from('member')
+          .select('member_id, display_name, user_id')
+          .eq('group_id', widget.groupId)
+          .eq('status', 'active');
+      final list = List<Map<String, dynamic>>.from(rows as List);
+      if (mounted) {
+        setState(() {
+          _members = list;
+          _loadingMembers = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingMembers = false);
+    }
+  }
+
+  bool _validate() {
+    bool ok = true;
+    final amount = _parsedAmount;
+    if (amount == null || amount <= 0) {
+      _amountError = 'Enter a valid amount.';
+      ok = false;
+    } else {
+      _amountError = null;
+    }
+    if (_selectedCurrency == null) {
+      _currencyError = 'Select a currency.';
+      ok = false;
+    } else {
+      _currencyError = null;
+    }
+    if (_fromMemberId == null) {
+      _fromError = 'Select the payer.';
+      ok = false;
+    } else {
+      _fromError = null;
+    }
+    if (_toMemberId == null) {
+      _toError = 'Select the receiver.';
+      ok = false;
+    } else if (_toMemberId == _fromMemberId) {
+      _toError = 'Payer and receiver must differ.';
+      ok = false;
+    } else {
+      _toError = null;
+    }
+    if (!_sameCurrency) {
+      final rate = _parsedRate;
+      if (rate == null || rate <= 0) {
+        _rateError = 'Enter a valid rate.';
+        ok = false;
+      } else {
+        _rateError = null;
+      }
+    } else {
+      _rateError = null;
+    }
+    if (_date == null) {
+      _dateError = 'Select a date.';
+      ok = false;
+    } else {
+      _dateError = null;
+    }
+    return ok;
+  }
+
+  Future<void> _save() async {
+    setState(() => _saveError = null);
+    final valid = _validate();
+    setState(() {});
+    if (!valid) return;
+    setState(() => _saving = true);
+    try {
+      final amount = _parsedAmount!;
+      final isSame = _sameCurrency;
+      final rate = isSame ? 1.0 : _parsedRate!;
+      final converted = isSame ? amount : _convertedAmount!;
+      await _client.from('payment').update({
+        'from_member_id': _fromMemberId,
+        'to_member_id': _toMemberId,
+        'description':
+            _descCtrl.text.trim().isEmpty ? null : _descCtrl.text.trim(),
+        'ori_amount': amount,
+        'converted_amount': converted,
+        'currency': _selectedCurrency,
+        'exchange_rate': rate,
+        'payment_date': _date!.toUtc().toIso8601String(),
+      }).eq('payment_id', widget.seed.paymentId);
+      if (mounted) {
+        Navigator.pop(context);
+        await widget.onSaved();
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _saveError =
+              'Something went wrong and the payment wasn\'t saved. Check your connection and try again.';
+        });
+      }
+    }
+  }
+
+  Future<void> _fetchRate() async {
+    final currency = _selectedCurrency;
+    final date = _date;
+    if (currency == null || currency == widget.baseCurrency) return;
+    if (date == null) {
+      setState(() => _dateError = 'Pick the date this payment was made.');
+      return;
+    }
+    setState(() {
+      _fetchingRate = true;
+      _rateError = null;
+    });
+    try {
+      double rate;
+      if (widget.baseCurrency == 'MYR') {
+        rate = await CurrencyApi.fetchMiddleRate(
+            currencyCode: currency, date: date);
+      } else {
+        rate = await CurrencyApi.fetchCrossRate(
+            fromCurrency: currency,
+            toCurrency: widget.baseCurrency,
+            date: date);
+      }
+      if (mounted) {
+        setState(() {
+          _rateCtrl.text = rate.toStringAsFixed(4);
+          _rateApiError = null;
+        });
+      }
+    } on CurrencyApiException catch (e) {
+      if (mounted) setState(() => _rateApiError = e.message);
+    } catch (_) {
+      if (mounted) {
+        setState(
+            () => _rateApiError = 'Something went wrong. Please try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _fetchingRate = false);
+    }
+  }
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _date ?? DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime.now(),
+      builder: (ctx, child) => Theme(
+        data: Theme.of(ctx).copyWith(
+          colorScheme: const ColorScheme.light(primary: AppColors.primary),
+        ),
+        child: child!,
+      ),
+    );
+    if (picked != null) {
+      setState(() {
+        _date = picked;
+        _dateError = null;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PaymentFormTemplate(
+      title: 'Edit Payment',
+      saveLabel: 'Save Changes',
+      members: _members,
+      loadingMembers: _loadingMembers,
+      fromMemberId: _fromMemberId,
+      toMemberId: _toMemberId,
+      selectedCurrency: _selectedCurrency,
+      date: _date,
+      amountCtrl: _amountCtrl,
+      rateCtrl: _rateCtrl,
+      descCtrl: _descCtrl,
+      baseCurrency: widget.baseCurrency,
+      sameCurrency: _sameCurrency,
+      convertedAmount: _convertedAmount,
+      saving: _saving,
+      fetchingRate: _fetchingRate,
+      amountError: _amountError,
+      currencyError: _currencyError,
+      fromError: _fromError,
+      toError: _toError,
+      rateError: _rateError,
+      rateApiError: _rateApiError,
+      dateError: _dateError,
+      saveError: _saveError,
+      onPickDate: _pickDate,
+      onFetchRate: _fetchRate,
+      onSave: _save,
+      onFromChanged: (v) => setState(() {
+        _fromMemberId = v;
+        _fromError = null;
+        if (_toMemberId == v) _toMemberId = null;
+      }),
+      onToChanged: (v) => setState(() {
+        _toMemberId = v;
+        _toError = null;
+      }),
+      onCurrencyChanged: (v) => setState(() {
+        _selectedCurrency = v;
+        _currencyError = null;
+        _rateCtrl.clear();
+        _rateError = null;
+        _rateApiError = null;
+      }),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Payment detail row
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _PaymentDetailRow extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _PaymentDetailRow({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label,
+              style: const TextStyle(
+                  fontSize: 13, color: AppColors.textSecondary)),
+          const SizedBox(width: 16),
+          Flexible(
+            child: Text(value,
+                textAlign: TextAlign.end,
+                style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.textPrimary)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Detail sheet sub-widgets
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -945,15 +1731,13 @@ class _ItemDetailRow extends StatelessWidget {
                     : '$currency ${lineTotal.toStringAsFixed(2)}',
                 style: const TextStyle(
                     fontSize: 13,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                     color: AppColors.textPrimary),
               ),
               if (showConverted && convertedPrice != null)
-                Text(
-                  '$currency ${lineTotal.toStringAsFixed(2)}',
-                  style:
-                      const TextStyle(fontSize: 11, color: AppColors.textHint),
-                ),
+                Text('$currency ${lineTotal.toStringAsFixed(2)}',
+                    style: const TextStyle(
+                        fontSize: 11, color: AppColors.textHint)),
             ],
           ),
         ],
@@ -1045,9 +1829,7 @@ class _ReceiptPreview extends StatelessWidget {
                 height: 160,
                 child: image,
               ),
-              // Bottom gradient + "tap to expand" affordance, so it's
-              // obvious the receipt is interactive rather than just a
-              // static image.
+              // Bottom gradient + "tap to expand" affordance
               Positioned(
                 left: 0,
                 right: 0,
@@ -1164,6 +1946,36 @@ class _FeedItem {
         splitMethod = '',
         incomeTaxCategory = null,
         incomeTaxMemberId = null;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Payment record (mirrors balance tab's _PaymentRecord for detail/edit sheets)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _PaymentRecord {
+  final String id;
+  final DateTime date;
+  final String description;
+  final String fromId;
+  final String toId;
+  final String fromName;
+  final String toName;
+  final double amount;
+  final double oriAmount;
+  final String oriCurrency;
+
+  const _PaymentRecord({
+    required this.id,
+    required this.date,
+    required this.description,
+    required this.fromId,
+    required this.toId,
+    required this.fromName,
+    required this.toName,
+    required this.amount,
+    required this.oriAmount,
+    required this.oriCurrency,
+  });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1426,6 +2238,9 @@ class _PaymentCard extends StatelessWidget {
                 ),
             ],
           ),
+          const SizedBox(width: 4),
+          const Icon(Icons.chevron_right_rounded,
+              size: 16, color: AppColors.textHint),
         ],
       ),
     );
