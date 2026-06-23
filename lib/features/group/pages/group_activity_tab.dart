@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/currency_api.dart';
 import 'add_expense_sheet.dart';
+import 'expense_detail_page.dart';
 import 'expense_form_widgets.dart';
 import 'payment_form_template.dart' show PaymentEditSeed, PaymentFormTemplate;
 
@@ -111,7 +112,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       final expensesRaw = await _client
           .from('expense')
           .select(
-              'expense_id, date, description, category, total_amount, converted_amount, currency, paid_by, split_method, exchange_rate, income_tax_category, income_tax_member_id')
+              'expense_id, date, description, category, total_amount, converted_amount, currency, paid_by, split_method, exchange_rate, income_tax_category, income_tax_member_id, discount, rounding')
           .eq('group_id', widget.groupId)
           .order('date', ascending: false);
 
@@ -144,6 +145,8 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           exchangeRate: (e['exchange_rate'] as num?)?.toDouble() ?? 1.0,
           incomeTaxCategory: e['income_tax_category'] as String?,
           incomeTaxMemberId: e['income_tax_member_id'] as String?,
+          discount: (e['discount'] as num?)?.toDouble() ?? 0.0,
+          rounding: (e['rounding'] as num?)?.toDouble() ?? 0.0,
         ));
       }
 
@@ -187,20 +190,55 @@ class GroupActivityTabState extends State<GroupActivityTab> {
     }
   }
 
-  void _openExpenseDetail(_FeedItem item) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _ExpenseDetailSheet(
-        item: item,
-        groupId: widget.groupId,
-        baseCurrency: widget.baseCurrency,
-        memberMap: _memberMap,
-        onUpdated: _load,
-        onDeleted: _load,
+  Future<void> _openExpenseDetail(_FeedItem item) async {
+    final args = ExpenseDetailArgs(
+      id: item.id,
+      date: item.date,
+      description: item.description,
+      category: item.category,
+      amount: item.amount,
+      currency: item.currency,
+      paidBy: item.paidBy,
+      paidById: item.paidById,
+      rawCurrency: item.rawCurrency,
+      rawAmount: item.rawAmount,
+      splitMethod: item.splitMethod,
+      exchangeRate: item.exchangeRate,
+      incomeTaxCategory: item.incomeTaxCategory,
+      incomeTaxMemberId: item.incomeTaxMemberId,
+      discount: item.discount,
+      rounding: item.rounding,
+    );
+
+    final result = await Navigator.push<dynamic>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ExpenseDetailPage(
+          item: args,
+          groupId: widget.groupId,
+          baseCurrency: widget.baseCurrency,
+          memberMap: _memberMap,
+          onUpdated: _load,
+          onDeleted: _load,
+        ),
       ),
     );
+
+    // If the detail page returned an ExpenseEditRequest, open the edit sheet.
+    if (result is ExpenseEditRequest && mounted) {
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => AddExpenseSheet(
+          groupId: widget.groupId,
+          baseCurrency: widget.baseCurrency,
+          entryType: 'manual',
+          onSaved: _load,
+          editSeed: (result as ExpenseEditRequest).seed,
+        ),
+      );
+    }
   }
 
   void _openPaymentDetail(_FeedItem item) {
@@ -559,7 +597,7 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
 
       final receipt = await _client
           .from('receipt')
-          .select('receipt_id, file_path')
+          .select('receipt_id, local_path, online_path')
           .eq('expense_id', widget.item.id)
           .maybeSingle();
 
@@ -569,7 +607,9 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
           _taxes = List<Map<String, dynamic>>.from(listResults[1]);
           _splits = List<Map<String, dynamic>>.from(listResults[2]);
           _receiptOnlinePath =
-              (receipt as Map<String, dynamic>?)?['file_path'] as String?;
+              (receipt as Map<String, dynamic>?)?['online_path'] as String?;
+          _receiptLocalPath =
+              (receipt as Map<String, dynamic>?)?['local_path'] as String?;
           _receiptId =
               (receipt as Map<String, dynamic>?)?['receipt_id'] as String?;
           _loadingDetail = false;
@@ -847,7 +887,7 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
                               const SizedBox(height: 20),
                             ],
 
-                            // Taxes
+                            // Taxes — always show original-currency tax_amount
                             if (_taxes.isNotEmpty) ...[
                               _SectionLabel(label: 'Taxes'),
                               const SizedBox(height: 8),
@@ -856,28 +896,34 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
                                     .map((t) => _DetailRow(
                                           label:
                                               '${t['tax_name']} (${(t['tax_rate'] as num).toStringAsFixed(1)}%)',
-                                          value: showConverted
-                                              ? '${widget.baseCurrency} ${(t['converted_tax_amt'] as num).toStringAsFixed(2)}'
-                                              : '${item.rawCurrency} ${(t['tax_amount'] as num).toStringAsFixed(2)}',
+                                          value:
+                                              '${item.rawCurrency} ${(t['tax_amount'] as num).toStringAsFixed(2)}',
                                         ))
                                     .toList(),
                               ),
                               const SizedBox(height: 20),
                             ],
 
-                            // Splits
+                            // Splits — show both converted and raw when foreign currency
                             if (_splits.isNotEmpty) ...[
                               _SectionLabel(label: 'Split breakdown'),
                               const SizedBox(height: 8),
                               _DetailSection(
                                 children: _splits
-                                    .map((s) => _DetailRow(
-                                          label: widget.memberMap[
+                                    .map((s) => _SplitDetailRow(
+                                          name: widget.memberMap[
                                                   s['debtor_id'] as String?] ??
                                               'Unknown',
-                                          value: showConverted
-                                              ? '${widget.baseCurrency} ${(s['converted_amt_owed'] as num).toStringAsFixed(2)}'
-                                              : '${item.rawCurrency} ${(s['amount_owed'] as num).toStringAsFixed(2)}',
+                                          convertedAmount: showConverted
+                                              ? (s['converted_amt_owed'] as num)
+                                                  .toDouble()
+                                              : null,
+                                          convertedCurrency: showConverted
+                                              ? widget.baseCurrency
+                                              : null,
+                                          rawAmount: (s['amount_owed'] as num)
+                                              .toDouble(),
+                                          rawCurrency: item.rawCurrency,
                                         ))
                                     .toList(),
                               ),
@@ -1606,6 +1652,60 @@ class _DetailSection extends StatelessWidget {
   }
 }
 
+// Dual-amount split row: primary (converted) on top, raw below when foreign
+class _SplitDetailRow extends StatelessWidget {
+  final String name;
+  final double? convertedAmount;
+  final String? convertedCurrency;
+  final double rawAmount;
+  final String rawCurrency;
+
+  const _SplitDetailRow({
+    required this.name,
+    required this.convertedAmount,
+    required this.convertedCurrency,
+    required this.rawAmount,
+    required this.rawCurrency,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final showConverted = convertedAmount != null && convertedCurrency != null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(name,
+              style: const TextStyle(
+                  fontSize: 13, color: AppColors.textSecondary)),
+          const SizedBox(width: 16),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                showConverted
+                    ? '$convertedCurrency ${convertedAmount!.toStringAsFixed(2)}'
+                    : '$rawCurrency ${rawAmount.toStringAsFixed(2)}',
+                style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.textPrimary),
+              ),
+              if (showConverted)
+                Text(
+                  '$rawCurrency ${rawAmount.toStringAsFixed(2)}',
+                  style:
+                      const TextStyle(fontSize: 11, color: AppColors.textHint),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _DetailRow extends StatelessWidget {
   final String label;
   final String value;
@@ -1848,6 +1948,8 @@ class _FeedItem {
   final double exchangeRate;
   final String? incomeTaxCategory;
   final String? incomeTaxMemberId;
+  final double discount;
+  final double rounding;
 
   // payment fields
   final double oriAmount;
@@ -1872,6 +1974,8 @@ class _FeedItem {
     required this.exchangeRate,
     required this.incomeTaxCategory,
     required this.incomeTaxMemberId,
+    this.discount = 0.0,
+    this.rounding = 0.0,
   })  : isExpense = true,
         oriAmount = 0,
         oriCurrency = '',
@@ -1901,7 +2005,9 @@ class _FeedItem {
         rawAmount = 0,
         splitMethod = '',
         incomeTaxCategory = null,
-        incomeTaxMemberId = null;
+        incomeTaxMemberId = null,
+        discount = 0.0,
+        rounding = 0.0;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
