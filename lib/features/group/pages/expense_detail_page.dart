@@ -9,9 +9,9 @@ import 'expense_form_widgets.dart';
 // ─────────────────────────────────────────────────────────────────────────────
 // ExpenseDetailPage
 //
-// Full-page Bill Details view. Push via Navigator.push; when the user taps
-// Edit the page pops itself and returns an ExpenseEditRequest so the caller
-// can open AddExpenseSheet in edit mode.
+// Full-page Bill Details view. Push via Navigator.push.
+// Tapping Edit pushes AddExpensePage on top; on save the detail reloads
+// in place so the user never leaves this page.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class ExpenseDetailPage extends StatefulWidget {
@@ -43,6 +43,8 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
   List<Map<String, dynamic>> _items = [];
   List<Map<String, dynamic>> _taxes = [];
   List<Map<String, dynamic>> _splits = [];
+  // item_id → member_id → quantity_assigned (loaded alongside detail)
+  Map<String, Map<String, double>> _itemAssignments = {};
   String? _receiptOnlinePath;
   String? _receiptLocalPath;
 
@@ -75,11 +77,29 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
           .eq('expense_id', widget.item.id)
           .maybeSingle();
 
+      // Load item_assignment rows for all items belonging to this expense.
+      final fetchedItems = List<Map<String, dynamic>>.from(listResults[0]);
+      final itemIds = fetchedItems.map((i) => i['item_id'] as String).toList();
+      Map<String, Map<String, double>> assignments = {};
+      if (itemIds.isNotEmpty) {
+        final assignRows = await _client
+            .from('item_assignment')
+            .select('item_id, member_id, quantity_assigned')
+            .inFilter('item_id', itemIds);
+        for (final row in List<Map<String, dynamic>>.from(assignRows as List)) {
+          final itemId = row['item_id'] as String;
+          final memberId = row['member_id'] as String;
+          final qty = (row['quantity_assigned'] as num).toDouble();
+          assignments.putIfAbsent(itemId, () => {})[memberId] = qty;
+        }
+      }
+
       if (mounted) {
         setState(() {
-          _items = List<Map<String, dynamic>>.from(listResults[0]);
+          _items = fetchedItems;
           _taxes = List<Map<String, dynamic>>.from(listResults[1]);
           _splits = List<Map<String, dynamic>>.from(listResults[2]);
+          _itemAssignments = assignments;
           _receiptOnlinePath =
               (receipt as Map<String, dynamic>?)?['online_path'] as String?;
           _receiptLocalPath =
@@ -97,12 +117,25 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
   void _openEdit() {
     final item = widget.item;
 
-    final splitSeeds = _splits
-        .map((s) => SplitSeed(
-              memberId: s['debtor_id'] as String,
-              amountOwed: (s['amount_owed'] as num).toDouble(),
-            ))
-        .toList();
+    // Build a per-member item-assignment map:
+    // member_id → { item_id → assignedQty }
+    final memberAssignments = <String, Map<String, double>>{};
+    for (final entry in _itemAssignments.entries) {
+      final itemId = entry.key;
+      for (final memberEntry in entry.value.entries) {
+        memberAssignments.putIfAbsent(memberEntry.key, () => {})[itemId] =
+            memberEntry.value;
+      }
+    }
+
+    final splitSeeds = _splits.map((s) {
+      final memberId = s['debtor_id'] as String;
+      return SplitSeed(
+        memberId: memberId,
+        amountOwed: (s['amount_owed'] as num).toDouble(),
+        itemAssignments: memberAssignments[memberId] ?? {},
+      );
+    }).toList();
 
     final itemSeeds = _items
         .map((i) => ItemSeed(
@@ -121,6 +154,15 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
             ))
         .toList();
 
+    // When the expense was entered via "Enter Subtotal", the stored
+    // total_amount IS the grand total (subtotal + taxes − discount + rounding).
+    // Back-derive the subtotal for the form field using the stored tax_amounts.
+    final storedTaxSum = _taxes.fold<double>(
+        0.0, (s, t) => s + (t['tax_amount'] as num).toDouble());
+    final subtotalForSeed = _items.isEmpty
+        ? (item.rawAmount - storedTaxSum + item.discount - item.rounding)
+        : null;
+
     final seed = ExpenseEditSeed(
       expenseId: item.id,
       description: item.description,
@@ -129,9 +171,11 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
       currency: item.rawCurrency,
       exchangeRate: item.exchangeRate != 1.0 ? item.exchangeRate : null,
       useTotal: _items.isEmpty,
-      totalAmount: _items.isEmpty ? item.rawAmount : null,
+      totalAmount: subtotalForSeed,
       items: itemSeeds,
       taxes: taxSeeds,
+      discount: item.discount,
+      rounding: item.rounding,
       paidByMemberId: item.paidById.isEmpty ? null : item.paidById,
       splitMethod: item.splitMethod,
       splits: splitSeeds,
@@ -140,7 +184,21 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
       receiptLocalPath: _receiptLocalPath,
     );
 
-    Navigator.pop(context, ExpenseEditRequest(seed: seed));
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AddExpensePage(
+          groupId: widget.groupId,
+          baseCurrency: widget.baseCurrency,
+          entryType: 'manual',
+          editSeed: seed,
+          onSaved: () {
+            widget.onUpdated();
+            _loadDetail();
+          },
+        ),
+      ),
+    );
   }
 
   // ── Delete ──────────────────────────────────────────────────────────────────
@@ -203,24 +261,21 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
 
   // ── PopupMenu ───────────────────────────────────────────────────────────────
 
-  /// Custom positioned menu matching the app's white-card style from the
-  /// design reference: large icon + label rows separated by a hairline divider,
-  /// no hover tint, pure white background, generous padding.
   Widget _buildMoreMenu() {
     return GestureDetector(
       onTapDown: (details) async {
         final offset = details.globalPosition;
         final action = await showMenu<_MenuAction>(
           context: context,
-          color: AppColors.surface,
-          elevation: 6,
-          shadowColor: Colors.black.withValues(alpha: 0.12),
+          color: Colors.white,
+          elevation: 4,
+          shadowColor: Colors.black.withValues(alpha: 0.10),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.zero,
             side: BorderSide(color: AppColors.border, width: 0.6),
           ),
           position: RelativeRect.fromLTRB(
-            offset.dx - 160, // left-align card ~160px wide from tap point
+            offset.dx - 120,
             offset.dy + 4,
             offset.dx,
             0,
@@ -228,15 +283,16 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
           items: [
             PopupMenuItem<_MenuAction>(
               value: _MenuAction.edit,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: Row(
                 children: const [
                   Icon(Icons.edit_outlined,
-                      size: 22, color: AppColors.textPrimary),
-                  SizedBox(width: 14),
+                      size: 16, color: AppColors.textPrimary),
+                  SizedBox(width: 10),
                   Text('Edit',
                       style: TextStyle(
-                          fontSize: 15,
+                          fontSize: 13,
                           fontWeight: FontWeight.w500,
                           color: AppColors.textPrimary)),
                 ],
@@ -254,15 +310,16 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
             ),
             PopupMenuItem<_MenuAction>(
               value: _MenuAction.delete,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: Row(
                 children: const [
                   Icon(Icons.delete_outline_rounded,
-                      size: 22, color: AppColors.textPrimary),
-                  SizedBox(width: 14),
+                      size: 16, color: AppColors.textPrimary),
+                  SizedBox(width: 10),
                   Text('Delete',
                       style: TextStyle(
-                          fontSize: 15,
+                          fontSize: 13,
                           fontWeight: FontWeight.w500,
                           color: AppColors.textPrimary)),
                 ],
@@ -321,7 +378,7 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary),
             ),
-            centerTitle: true,
+            centerTitle: false,
             actions: [_buildMoreMenu()],
           ),
 
@@ -399,8 +456,8 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
                       _TotalRow(
                           label: 'Subtotal',
                           value:
-                              '${showConverted ? widget.baseCurrency : item.rawCurrency} '
-                              '${_computeConvertedSubtotal(showConverted, item).toStringAsFixed(2)}',
+                              '${item.rawCurrency} '
+                              '${_computeRawSubtotal().toStringAsFixed(2)}',
                           isSub: true),
                     // Tax rows — always show original-currency tax_amount
                     ..._taxes.map((t) => _InfoRow(
@@ -500,6 +557,16 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────────────
+
+  /// Always returns the subtotal in original currency (unit_price × quantity).
+  double _computeRawSubtotal() {
+    return _items.fold(
+        0.0,
+        (sum, i) =>
+            sum +
+            (i['quantity'] as num).toInt() *
+                (i['unit_price'] as num).toDouble());
+  }
 
   double _computeConvertedSubtotal(bool showConverted, ExpenseDetailArgs item) {
     if (!showConverted) {
@@ -649,6 +716,7 @@ class _InfoCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
@@ -740,8 +808,12 @@ class _TotalRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color:
-          isSub ? AppColors.border.withValues(alpha: 0.30) : AppColors.surface,
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: isSub
+            ? null
+            : const BorderRadius.vertical(bottom: Radius.circular(13)),
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -751,17 +823,15 @@ class _TotalRow extends StatelessWidget {
               style: TextStyle(
                   fontSize: 13,
                   fontWeight: isSub ? FontWeight.w500 : FontWeight.w700,
-                  color:
-                      isSub ? AppColors.textSecondary : AppColors.textPrimary)),
+                  color: isSub ? AppColors.textSecondary : AppColors.textPrimary)),
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(value,
                   style: TextStyle(
-                      fontSize: isSub ? 13 : 14,
+                      fontSize: isSub ? 13 : 16,
                       fontWeight: isSub ? FontWeight.w600 : FontWeight.w800,
-                      color:
-                          isSub ? AppColors.textPrimary : AppColors.primary)),
+                      color: isSub ? AppColors.textPrimary : AppColors.primary)),
               if (subValue != null)
                 Text(subValue!,
                     style: const TextStyle(
@@ -1022,7 +1092,7 @@ class _ReceiptPreview extends StatelessWidget {
                   ),
                 ),
                 child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                  mainAxisAlignment: MainAxisAlignment.start,
                   children: [
                     Icon(Icons.zoom_in_rounded, size: 16, color: Colors.white),
                     SizedBox(width: 4),

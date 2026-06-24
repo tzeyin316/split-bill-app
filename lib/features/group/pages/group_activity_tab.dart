@@ -224,18 +224,18 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       ),
     );
 
-    // If the detail page returned an ExpenseEditRequest, open the edit sheet.
+    // If the detail page returned an ExpenseEditRequest, push the edit page.
     if (result is ExpenseEditRequest && mounted) {
-      showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => AddExpenseSheet(
-          groupId: widget.groupId,
-          baseCurrency: widget.baseCurrency,
-          entryType: 'manual',
-          onSaved: _load,
-          editSeed: (result as ExpenseEditRequest).seed,
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AddExpensePage(
+            groupId: widget.groupId,
+            baseCurrency: widget.baseCurrency,
+            entryType: 'manual',
+            onSaved: _load,
+            editSeed: (result as ExpenseEditRequest).seed,
+          ),
         ),
       );
     }
@@ -565,6 +565,8 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
   List<Map<String, dynamic>> _items = [];
   List<Map<String, dynamic>> _taxes = [];
   List<Map<String, dynamic>> _splits = [];
+  // item_id → list of {member_id, quantity_assigned} for "split by item" mode
+  List<Map<String, dynamic>> _itemAssignments = [];
   String? _receiptOnlinePath;
   String? _receiptLocalPath;
   String? _receiptId;
@@ -601,11 +603,26 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
           .eq('expense_id', widget.item.id)
           .maybeSingle();
 
+      final items = List<Map<String, dynamic>>.from(listResults[0]);
+
+      // Fetch item_assignment rows for all items belonging to this expense.
+      // These are needed so edit mode can restore "split by item" assignments.
+      List<Map<String, dynamic>> assignments = [];
+      if (items.isNotEmpty) {
+        final itemIds = items.map((i) => i['item_id'] as String).toList();
+        final assignmentRows = await _client
+            .from('item_assignment')
+            .select('item_id, member_id, quantity_assigned')
+            .inFilter('item_id', itemIds);
+        assignments = List<Map<String, dynamic>>.from(assignmentRows as List);
+      }
+
       if (mounted) {
         setState(() {
-          _items = List<Map<String, dynamic>>.from(listResults[0]);
+          _items = items;
           _taxes = List<Map<String, dynamic>>.from(listResults[1]);
           _splits = List<Map<String, dynamic>>.from(listResults[2]);
+          _itemAssignments = assignments;
           _receiptOnlinePath =
               (receipt as Map<String, dynamic>?)?['online_path'] as String?;
           _receiptLocalPath =
@@ -675,18 +692,29 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
     }
   }
 
-  /// Builds an [ExpenseEditSeed] from the loaded detail data and opens
-  /// [AddExpenseSheet] in edit mode — reusing the full 3-step form UI.
+  /// Builds an [ExpenseEditSeed] from the loaded detail data and pushes
+  /// [AddExpensePage] in edit mode — reusing the full 3-step form UI.
   void _openEdit() {
     final item = widget.item;
 
-    // Map existing splits → SplitSeed
-    final splitSeeds = _splits
-        .map((s) => SplitSeed(
-              memberId: s['debtor_id'] as String,
-              amountOwed: (s['amount_owed'] as num).toDouble(),
-            ))
-        .toList();
+    // Build a lookup: memberId → Map<itemId, qty> from the item_assignment rows
+    final Map<String, Map<String, double>> assignmentByMember = {};
+    for (final a in _itemAssignments) {
+      final memberId = a['member_id'] as String;
+      final itemId = a['item_id'] as String;
+      final qty = (a['quantity_assigned'] as num).toDouble();
+      assignmentByMember.putIfAbsent(memberId, () => {})[itemId] = qty;
+    }
+
+    // Map existing splits → SplitSeed (with item assignments restored)
+    final splitSeeds = _splits.map((s) {
+      final memberId = s['debtor_id'] as String;
+      return SplitSeed(
+        memberId: memberId,
+        amountOwed: (s['amount_owed'] as num).toDouble(),
+        itemAssignments: assignmentByMember[memberId] ?? const {},
+      );
+    }).toList();
 
     // Map existing items → ItemSeed
     final itemSeeds = _items
@@ -718,6 +746,8 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
       totalAmount: _items.isEmpty ? item.rawAmount : null,
       items: itemSeeds,
       taxes: taxSeeds,
+      discount: item.discount,
+      rounding: item.rounding,
       paidByMemberId: item.paidById.isEmpty ? null : item.paidById,
       splitMethod: item.splitMethod,
       splits: splitSeeds,
@@ -726,18 +756,18 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
       receiptLocalPath: _receiptLocalPath,
     );
 
-    // Close detail sheet first, then open the shared AddExpenseSheet in edit mode
+    // Close detail sheet first, then push the shared AddExpensePage in edit mode
     Navigator.pop(context);
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => AddExpenseSheet(
-        groupId: widget.groupId,
-        baseCurrency: widget.baseCurrency,
-        entryType: 'manual',
-        onSaved: widget.onUpdated,
-        editSeed: seed,
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AddExpensePage(
+          groupId: widget.groupId,
+          baseCurrency: widget.baseCurrency,
+          entryType: 'manual',
+          onSaved: widget.onUpdated,
+          editSeed: seed,
+        ),
       ),
     );
   }
@@ -786,7 +816,7 @@ class _ExpenseDetailSheetState extends State<_ExpenseDetailSheet> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    // Edit — opens AddExpenseSheet in edit mode
+                    // Edit — pushes AddExpensePage in edit mode
                     IconButton(
                       onPressed: _loadingDetail ? null : _openEdit,
                       icon: const Icon(Icons.edit_rounded,

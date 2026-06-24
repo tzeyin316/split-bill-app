@@ -857,6 +857,15 @@ class ExpenseTaxRowWidget extends StatelessWidget {
 // ── Composite Widgets ─────────────────────────────────────────────────────────
 
 /// Subtotal / taxes / discount / rounding / grand-total summary block.
+/// Subtotal / taxes / discount / rounding / grand-total summary block.
+///
+/// • Subtotal + taxes rows sit on a white background inside a bordered card.
+/// • The grand-total sits in a rounded-bottom tinted section of the same card.
+/// • When [useTotal] is true the user entered the subtotal directly, so
+///   [itemsSubtotal] already holds the pre-tax value and is shown as-is.
+/// • [currency] is the original (possibly foreign) currency; amounts are always
+///   shown in it. The converted total is shown when [convertedGrandTotal] and
+///   [baseCurrency] are supplied.
 class ExpenseTotalsBlock extends StatelessWidget {
   final double itemsSubtotal;
   final double taxesTotal;
@@ -868,6 +877,9 @@ class ExpenseTotalsBlock extends StatelessWidget {
   final double? convertedGrandTotal;
   final String? baseCurrency;
 
+  /// True when the user entered a flat total rather than itemised rows.
+  final bool useTotal;
+
   const ExpenseTotalsBlock({
     required this.itemsSubtotal,
     required this.taxesTotal,
@@ -878,111 +890,160 @@ class ExpenseTotalsBlock extends StatelessWidget {
     required this.onChanged,
     this.convertedGrandTotal,
     this.baseCurrency,
+    this.useTotal = false,
     super.key,
   });
 
   @override
   Widget build(BuildContext context) {
+    final discount = double.tryParse(discountCtrl.text) ?? 0;
+    final rounding = double.tryParse(roundingCtrl.text) ?? 0;
+
+    // Both modes supply the actual subtotal via itemsSubtotal.
+    final displaySubtotal = itemsSubtotal;
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-        decoration: BoxDecoration(
-          color: AppColors.surfaceVariant,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          children: [
-            ExpenseTotalLine(
-                label: 'Subtotal',
-                value: '$currency ${itemsSubtotal.toStringAsFixed(2)}'),
-            if (taxesTotal > 0)
-              ExpenseTotalLine(
-                  label: 'Taxes',
-                  value: '+ $currency ${taxesTotal.toStringAsFixed(2)}'),
-            const SizedBox(height: 8),
-            Row(children: [
-              const Expanded(
-                  flex: 3,
-                  child: Text('Discount (−)',
-                      style: TextStyle(
-                          fontSize: 12, color: AppColors.textSecondary))),
-              Expanded(
-                flex: 3,
-                child: ExpenseInlineField(
-                  controller: discountCtrl,
-                  hint: '0.00',
-                  textAlign: TextAlign.right,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
-                  ],
-                  onChanged: (_) => onChanged(),
-                ),
-              ),
-            ]),
-            const SizedBox(height: 6),
-            Row(children: [
-              const Expanded(
-                  flex: 3,
-                  child: Text('Rounding (±)',
-                      style: TextStyle(
-                          fontSize: 12, color: AppColors.textSecondary))),
-              Expanded(
-                flex: 3,
-                child: ExpenseInlineField(
-                  controller: roundingCtrl,
-                  hint: '0.00',
-                  textAlign: TextAlign.right,
-                  keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true, signed: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'^-?\d*\.?\d*'))
-                  ],
-                  onChanged: (_) => onChanged(),
-                ),
-              ),
-            ]),
-            const SizedBox(height: 10),
-            Container(height: 1, color: AppColors.border),
-            const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: Column(
+        children: [
+          // ── Bare breakdown rows: subtotal + taxes + adjustments ───────────
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
+            child: Column(
               children: [
-                const Text('Grand Total',
-                    style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary)),
-                Text('$currency ${grandTotal.toStringAsFixed(2)}',
-                    style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primary)),
+                _TotalRow(
+                  label: 'Subtotal',
+                  value: '$currency ${displaySubtotal.toStringAsFixed(2)}',
+                ),
+                if (taxesTotal > 0)
+                  _TotalRow(
+                    label: 'Taxes',
+                    value: '+ $currency ${taxesTotal.toStringAsFixed(2)}',
+                  ),
+                const SizedBox(height: 8),
+                Row(children: [
+                  const Expanded(
+                      flex: 3,
+                      child: Text('Discount (−)',
+                          style: TextStyle(
+                              fontSize: 12, color: AppColors.textSecondary))),
+                  Expanded(
+                    flex: 3,
+                    child: ExpenseInlineField(
+                      controller: discountCtrl,
+                      hint: '0.00',
+                      textAlign: TextAlign.right,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
+                      ],
+                      onChanged: (_) => onChanged(),
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 6),
+                Row(children: [
+                  const Expanded(
+                      flex: 3,
+                      child: Text('Rounding (±)',
+                          style: TextStyle(
+                              fontSize: 12, color: AppColors.textSecondary))),
+                  Expanded(
+                    flex: 3,
+                    child: ExpenseInlineField(
+                      controller: roundingCtrl,
+                      hint: '0.00',
+                      textAlign: TextAlign.right,
+                      keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true, signed: true),
+                      inputFormatters: [
+                        FilteringTextInputFormatter.allow(
+                            RegExp(r'^-?\d*\.?\d*'))
+                      ],
+                      onChanged: (_) => onChanged(),
+                    ),
+                  ),
+                ]),
               ],
             ),
-            if (convertedGrandTotal != null && baseCurrency != null) ...[
-              const SizedBox(height: 6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('≈ in $baseCurrency',
+          ),
+          // ── Independent black grand-total card ────────────────────────────
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: AppColors.charcoal,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Grand Total',
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white70)),
+                    Text(
+                      '$currency ${grandTotal.toStringAsFixed(2)}',
                       style: const TextStyle(
-                          fontSize: 12, color: AppColors.textSecondary)),
-                  Text(
-                    '$baseCurrency ${convertedGrandTotal!.toStringAsFixed(2)}',
-                    style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textSecondary),
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white),
+                    ),
+                  ],
+                ),
+                if (convertedGrandTotal != null && baseCurrency != null) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('≈ in $baseCurrency',
+                          style: const TextStyle(
+                              fontSize: 11, color: Colors.white54)),
+                      Text(
+                        '$baseCurrency ${convertedGrandTotal!.toStringAsFixed(2)}',
+                        style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.white70),
+                      ),
+                    ],
                   ),
                 ],
-              ),
-            ],
-          ],
-        ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Simple label + value row used inside the totals block.
+class _TotalRow extends StatelessWidget {
+  final String label;
+  final String value;
+  const _TotalRow({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label,
+              style: const TextStyle(
+                  fontSize: 12, color: AppColors.textSecondary)),
+          Text(value,
+              style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.textPrimary)),
+        ],
       ),
     );
   }
@@ -1332,33 +1393,28 @@ class ExpenseStepDots extends StatelessWidget {
               ),
             AnimatedContainer(
               duration: const Duration(milliseconds: 250),
-              width: active ? 24 : 18,
-              height: active ? 24 : 18,
+              width: active ? 26 : 20,
+              height: active ? 26 : 20,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 color: active
                     ? AppColors.primary
                     : done
                         ? AppColors.charcoal
-                        : Colors.transparent,
-                border: Border.all(
-                    color: active
-                        ? AppColors.primary
-                        : done
-                            ? AppColors.charcoal
-                            : AppColors.border,
-                    width: 1.5),
+                        : AppColors.textSecondary.withValues(alpha: 0.25),
               ),
               child: Center(
                 child: done
                     ? const Icon(Icons.check_rounded,
-                        size: 11, color: Colors.white)
+                        size: 12, color: Colors.white)
                     : Text(
                         '${i + 1}',
                         style: TextStyle(
-                            fontSize: active ? 10 : 9,
+                            fontSize: active ? 11 : 10,
                             fontWeight: FontWeight.w700,
-                            color: active ? Colors.white : AppColors.textHint),
+                            color: active
+                                ? Colors.white
+                                : AppColors.textSecondary),
                       ),
               ),
             ),
@@ -1369,8 +1425,14 @@ class ExpenseStepDots extends StatelessWidget {
   }
 }
 
-/// The outer card shell for each wizard step (header + scrollable body +
-/// optional error banner).
+/// The page body for each wizard step — scrollable content area with a step
+/// subtitle strip and progress dots. Used inside [AddExpensePage]'s PageView.
+/// The Scaffold AppBar and bottom nav bar live in the parent widget, so this
+/// only owns the per-step form content and its optional inline error banner.
+///
+/// [onBack], [onNext], [isLast], [saving], and [onClose] are kept in the
+/// constructor signature to remain drop-in compatible with the former sheet
+/// version; the parent Scaffold now uses these directly in its own widgets.
 class ExpenseWizardCard extends StatelessWidget {
   final int step;
   final String stepLabel;
@@ -1401,103 +1463,72 @@ class ExpenseWizardCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(24),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const SizedBox(width: 36),
-                ExpenseStepDots(current: step),
-                GestureDetector(
-                  onTap: onClose,
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.surfaceVariant,
-                      border: Border.all(color: AppColors.border, width: 1),
-                    ),
-                    child: const Icon(Icons.close_rounded,
-                        size: 18, color: AppColors.textPrimary),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // ── Step header strip (grey bg, no shadow, no border line) ──────
+        Container(
+          decoration: const BoxDecoration(
+            color: AppColors.background,
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+          child: Row(
+            children: [
+              // Step number above title
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    stepLabel.toUpperCase(),
+                    style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primary,
+                        letterSpacing: 0.6),
                   ),
-                ),
-              ],
-            ),
+                  const SizedBox(height: 1),
+                  Text(
+                    title,
+                    style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary),
+                  ),
+                ],
+              ),
+              const Spacer(),
+              ExpenseStepDots(current: step),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  isEditing ? 'Edit Expense' : 'Add Expense',
-                  style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.textPrimary,
-                      letterSpacing: -0.4),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Text(
-                      stepLabel.toUpperCase(),
-                      style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.primary,
-                          letterSpacing: 0.4),
-                    ),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 6),
-                      child: Text('·',
-                          style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.textHint)),
-                    ),
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textSecondary),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          Expanded(
+        ),
+        // ── Scrollable form body ─────────────────────────────────────────
+        Expanded(
+          child: ColoredBox(
+            color: AppColors.background,
             child: SingleChildScrollView(
-              padding: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.only(bottom: 16),
               child: child,
             ),
           ),
-          if (error != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-              child: ExpenseErrorBanner(message: error!),
-            ),
-        ],
-      ),
+        ),
+        // ── Per-step inline error banner ─────────────────────────────────
+        if (error != null)
+          Container(
+            color: AppColors.background,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: ExpenseErrorBanner(message: error!),
+          ),
+      ],
     );
   }
 }
 
 /// Bottom navigation bar shared by all wizard steps.
+/// Respects the bottom safe-area inset for page usage (no bottom sheet
+/// offset needed).  The back button is hidden (replaced by the AppBar
+/// leading arrow) on step 0; on subsequent steps it steps back through
+/// the wizard pages.
 class ExpenseBottomNavBar extends StatelessWidget {
   final int step;
   final bool isLast;
@@ -1519,48 +1550,72 @@ class ExpenseBottomNavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final saveLabel = isEditing ? 'Save Changes' : 'Save Record';
+    final safeBottom = MediaQuery.of(context).padding.bottom;
 
     return Container(
-      color: AppColors.surface,
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      decoration: const BoxDecoration(
+        color: AppColors.background,
+      ),
+      padding: EdgeInsets.fromLTRB(20, 12, 20, 12 + safeBottom),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          GestureDetector(
-            onTap: onBack,
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: onBack != null
-                    ? AppColors.surfaceVariant
-                    : AppColors.surfaceVariant.withValues(alpha: 0.4),
-                border: Border.all(color: AppColors.border, width: 1),
-              ),
-              child: Icon(
-                Icons.chevron_left_rounded,
-                size: 24,
-                color:
-                    onBack != null ? AppColors.textPrimary : AppColors.textHint,
+          // Back button — visible on steps > 0
+          AnimatedOpacity(
+            duration: const Duration(milliseconds: 180),
+            opacity: onBack != null ? 1.0 : 0.0,
+            child: GestureDetector(
+              onTap: onBack,
+              child: Container(
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(24),
+                  color: AppColors.surfaceVariant,
+                  border: Border.all(color: AppColors.border, width: 1),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.chevron_left_rounded,
+                      size: 22,
+                      color: AppColors.textPrimary,
+                    ),
+                    SizedBox(width: 2),
+                    Text(
+                      'Previous',
+                      style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
+          // Continue / Save button
           GestureDetector(
             onTap: saving ? null : onNext,
-            child: Container(
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 28),
               decoration: BoxDecoration(
-                  color: AppColors.primary,
-                  borderRadius: BorderRadius.circular(22)),
+                color: saving
+                    ? AppColors.primary.withValues(alpha: 0.7)
+                    : AppColors.primary,
+                borderRadius: BorderRadius.circular(24),
+              ),
               child: saving
                   ? const Center(
                       child: SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                              color: Colors.white, strokeWidth: 2)),
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                            color: Colors.white, strokeWidth: 2),
+                      ),
                     )
                   : Row(
                       mainAxisSize: MainAxisSize.min,
@@ -1568,17 +1623,18 @@ class ExpenseBottomNavBar extends StatelessWidget {
                         Text(
                           isLast ? saveLabel : 'Continue',
                           style: const TextStyle(
-                              fontSize: 14,
+                              fontSize: 15,
                               fontWeight: FontWeight.w700,
                               color: Colors.white),
                         ),
                         const SizedBox(width: 6),
                         Icon(
-                            isLast
-                                ? Icons.check_rounded
-                                : Icons.chevron_right_rounded,
-                            size: 18,
-                            color: Colors.white),
+                          isLast
+                              ? Icons.check_rounded
+                              : Icons.chevron_right_rounded,
+                          size: 20,
+                          color: Colors.white,
+                        ),
                       ],
                     ),
             ),

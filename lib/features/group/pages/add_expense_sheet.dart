@@ -11,7 +11,7 @@ import 'expense_form_widgets.dart';
 
 // ── Edit-mode seed data ────────────────────────────────────────────────────────
 //
-// Pass an [ExpenseEditSeed] to [AddExpenseSheet] to open in edit mode.
+// Pass an [ExpenseEditSeed] to [AddExpensePage] to open in edit mode.
 // All fields are nullable; omit any you don't need to pre-populate.
 
 class ExpenseEditSeed {
@@ -96,17 +96,26 @@ class SplitSeed {
 
 // ── Main Widget ────────────────────────────────────────────────────────────────
 
-class AddExpenseSheet extends StatefulWidget {
+/// Full-screen wizard page for adding or editing an expense.
+///
+/// **Add mode**: push with [Navigator.push] and no [editSeed].
+/// **Edit mode**: push with [Navigator.push] and a populated [editSeed] —
+/// all fields are pre-filled and the save button calls [_update] instead of
+/// [_insert].
+///
+/// Replacing the former [AddExpenseSheet] bottom-sheet; callers should switch
+/// to `Navigator.push(context, MaterialPageRoute(builder: (_) => AddExpensePage(...)))`.
+class AddExpensePage extends StatefulWidget {
   final String groupId;
   final String baseCurrency;
   final String entryType; // 'manual' | 'upload' | 'camera'
   final VoidCallback onSaved;
 
-  /// When non-null, the sheet opens in **edit mode** and pre-fills all fields
+  /// When non-null, the page opens in **edit mode** and pre-fills all fields
   /// from this seed. The save button will call [_update] instead of [_insert].
   final ExpenseEditSeed? editSeed;
 
-  const AddExpenseSheet({
+  const AddExpensePage({
     super.key,
     required this.groupId,
     required this.baseCurrency,
@@ -118,10 +127,10 @@ class AddExpenseSheet extends StatefulWidget {
   bool get isEditing => editSeed != null;
 
   @override
-  State<AddExpenseSheet> createState() => _AddExpenseSheetState();
+  State<AddExpensePage> createState() => _AddExpensePageState();
 }
 
-class _AddExpenseSheetState extends State<AddExpenseSheet> {
+class _AddExpensePageState extends State<AddExpensePage> {
   final _client = Supabase.instance.client;
   static const _uuid = Uuid();
 
@@ -173,11 +182,15 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
   // ── Derived ─────────────────────────────────────────────────────────────────
 
   double get _itemsSubtotal {
-    if (_useTotal) return double.tryParse(_totalAmountCtrl.text) ?? 0;
+    if (_useTotal) {
+      // In enter-subtotal mode the entered value IS the pre-tax subtotal.
+      return double.tryParse(_totalAmountCtrl.text) ?? 0;
+    }
     return _items.fold(0.0, (sum, r) => sum + r.subtotal);
   }
 
   double get _taxesTotal {
+    // Tax % is always applied to the pre-tax subtotal.
     final base = _itemsSubtotal;
     return _taxes.fold(0.0, (sum, t) {
       final rate = double.tryParse(t.rateCtrl.text) ?? 0;
@@ -187,8 +200,10 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
 
   double get _discount => double.tryParse(_discountCtrl.text) ?? 0;
   double get _rounding => double.tryParse(_roundingCtrl.text) ?? 0;
-  double get _grandTotal =>
-      _itemsSubtotal + _taxesTotal - _discount + _rounding;
+  double get _grandTotal {
+    // Both modes: grand total = subtotal + taxes - discount + rounding.
+    return _itemsSubtotal + _taxesTotal - _discount + _rounding;
+  }
 
   bool get _isSameCurrency => _currency == widget.baseCurrency;
   double get _exchangeRate =>
@@ -639,6 +654,8 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
         'exchange_rate': exchangeRate,
         'split_method': _splitMethod,
         'paid_by': _paidByMemberId,
+        'discount': expenseRound2(_discount),
+        'rounding': expenseRound2(_rounding),
         'income_tax_category': _incomeTaxCategory,
         'income_tax_member_id': _incomeTaxMemberId,
       }).eq('expense_id', expenseId);
@@ -708,6 +725,8 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
       'exchange_rate': exchangeRate,
       'split_method': _splitMethod,
       'paid_by': _paidByMemberId,
+      'discount': expenseRound2(_discount),
+      'rounding': expenseRound2(_rounding),
       if (_incomeTaxCategory != null) 'income_tax_category': _incomeTaxCategory,
       if (_incomeTaxMemberId != null)
         'income_tax_member_id': _incomeTaxMemberId,
@@ -952,92 +971,83 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final safeBottom = MediaQuery.of(context).padding.bottom;
+    final title = widget.isEditing ? 'Edit Expense' : 'Add Expense';
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: AppColors.background,
       resizeToAvoidBottomInset: true,
-      body: Container(
-        margin: EdgeInsets.fromLTRB(12, 56, 12, 12 + safeBottom),
-        decoration: BoxDecoration(
-          color: AppColors.background,
-          borderRadius: BorderRadius.circular(28),
+      // ── App Bar ────────────────────────────────────────────────────────────
+      appBar: AppBar(
+        backgroundColor: AppColors.background,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded,
+              color: AppColors.textPrimary),
+          onPressed: () => Navigator.pop(context),
         ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(28),
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 10, bottom: 4),
-                child: Center(
-                  child: Container(
-                    width: 32,
-                    height: 3,
-                    decoration: BoxDecoration(
-                      color: AppColors.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: PageView(
-                  controller: _pageCtrl,
-                  physics: const NeverScrollableScrollPhysics(),
-                  children: [
-                    ExpenseWizardCard(
-                      step: 0,
-                      title: 'Fill In The Details',
-                      stepLabel: 'Step 1',
-                      isEditing: widget.isEditing,
-                      onBack: _goBack,
-                      onNext: _goNext,
-                      isLast: false,
-                      error: _step == 0 ? _generalError : null,
-                      onClose: () => Navigator.pop(context),
-                      child: _buildStep1(),
-                    ),
-                    ExpenseWizardCard(
-                      step: 1,
-                      title: 'Split The Bill',
-                      stepLabel: 'Step 2',
-                      isEditing: widget.isEditing,
-                      onBack: _goBack,
-                      onNext: _goNext,
-                      isLast: false,
-                      error: (_step == 1 && _splitMethod != 'amount')
-                          ? _generalError
-                          : null,
-                      onClose: () => Navigator.pop(context),
-                      child: _buildStep2(),
-                    ),
-                    ExpenseWizardCard(
-                      step: 2,
-                      title: 'Income Tax Relief',
-                      stepLabel: 'Step 3',
-                      isEditing: widget.isEditing,
-                      onBack: _goBack,
-                      onNext: _goNext,
-                      isLast: true,
-                      saving: _saving,
-                      error: _step == 2 ? _generalError : null,
-                      onClose: () => Navigator.pop(context),
-                      child: _buildStep3(),
-                    ),
-                  ],
-                ),
-              ),
-              ExpenseBottomNavBar(
-                step: _step,
-                isLast: _step == 2,
-                saving: _saving,
-                isEditing: widget.isEditing,
-                onBack: _step > 0 ? _goBack : null,
-                onNext: _goNext,
-              ),
-            ],
+        title: Text(
+          title,
+          style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary),
+        ),
+        centerTitle: false,
+      ),
+      // ── Page body ──────────────────────────────────────────────────────────
+      body: PageView(
+        controller: _pageCtrl,
+        physics: const NeverScrollableScrollPhysics(),
+        children: [
+          ExpenseWizardCard(
+            step: 0,
+            title: 'Fill In The Details',
+            stepLabel: 'Step 1',
+            isEditing: widget.isEditing,
+            onBack: _goBack,
+            onNext: _goNext,
+            isLast: false,
+            error: _step == 0 ? _generalError : null,
+            onClose: () => Navigator.pop(context),
+            child: _buildStep1(),
           ),
-        ),
+          ExpenseWizardCard(
+            step: 1,
+            title: 'Split The Bill',
+            stepLabel: 'Step 2',
+            isEditing: widget.isEditing,
+            onBack: _goBack,
+            onNext: _goNext,
+            isLast: false,
+            error:
+                (_step == 1 && _splitMethod != 'amount') ? _generalError : null,
+            onClose: () => Navigator.pop(context),
+            child: _buildStep2(),
+          ),
+          ExpenseWizardCard(
+            step: 2,
+            title: 'Income Tax Relief',
+            stepLabel: 'Step 3',
+            isEditing: widget.isEditing,
+            onBack: _goBack,
+            onNext: _goNext,
+            isLast: true,
+            saving: _saving,
+            error: _step == 2 ? _generalError : null,
+            onClose: () => Navigator.pop(context),
+            child: _buildStep3(),
+          ),
+        ],
+      ),
+      // ── Sticky bottom nav bar ──────────────────────────────────────────────
+      bottomNavigationBar: ExpenseBottomNavBar(
+        step: _step,
+        isLast: _step == 2,
+        saving: _saving,
+        isEditing: widget.isEditing,
+        onBack: _step > 0 ? _goBack : null,
+        onNext: _goNext,
       ),
     );
   }
@@ -1184,7 +1194,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
               ),
               child: Row(children: [
                 ExpenseModeChip(
-                  label: 'Enter Total',
+                  label: 'Enter Subtotal',
                   selected: _useTotal,
                   onTap: () {
                     setState(() {
@@ -1208,7 +1218,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           ),
         ),
         if (_useTotal) ...[
-          const ExpenseFieldLabel('Total Amount'),
+          const ExpenseFieldLabel('Enter Subtotal'),
           ExpensePad(
             child: ExpenseField(
               controller: _totalAmountCtrl,
@@ -1291,7 +1301,17 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           ),
         const SizedBox(height: 14),
         const ExpenseSectionDivider(),
-        const SizedBox(height: 6),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+          child: Text(
+            'BILL SUMMARY',
+            style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textSecondary,
+                letterSpacing: 1.2),
+          ),
+        ),
         ExpenseTotalsBlock(
           itemsSubtotal: _itemsSubtotal,
           taxesTotal: _taxesTotal,
@@ -1299,6 +1319,7 @@ class _AddExpenseSheetState extends State<AddExpenseSheet> {
           roundingCtrl: _roundingCtrl,
           grandTotal: _grandTotal,
           currency: _currency,
+          useTotal: _useTotal,
           onChanged: () {
             setState(() {});
             _recalcSplits();

@@ -43,15 +43,15 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
       builder: (_) => _AddSheet(
         onExpenseTap: (type) {
           Navigator.pop(context);
-          showModalBottomSheet(
-            context: context,
-            backgroundColor: Colors.transparent,
-            isScrollControlled: true,
-            builder: (_) => AddExpenseSheet(
-              groupId: widget.groupId,
-              baseCurrency: widget.baseCurrency,
-              entryType: type,
-              onSaved: () => _activityKey.currentState?.reload(),
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => AddExpensePage(
+                groupId: widget.groupId,
+                baseCurrency: widget.baseCurrency,
+                entryType: type,
+                onSaved: () => _activityKey.currentState?.reload(),
+              ),
             ),
           );
         },
