@@ -57,14 +57,14 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         },
         onPaymentTap: () {
           Navigator.pop(context);
-          showModalBottomSheet(
-            context: context,
-            backgroundColor: Colors.transparent,
-            isScrollControlled: true,
-            builder: (_) => AddPaymentSheet(
-              groupId: widget.groupId,
-              baseCurrency: widget.baseCurrency,
-              onSaved: () => _activityKey.currentState?.reload(),
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => AddPaymentPage(
+                groupId: widget.groupId,
+                baseCurrency: widget.baseCurrency,
+                onSaved: () => _activityKey.currentState?.reload(),
+              ),
             ),
           );
         },
@@ -95,6 +95,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                   groupName: widget.groupName,
                   baseCurrency: widget.baseCurrency,
                   bottomPadding: 96,
+                  onAdd: _showAddSheet,
                 ),
                 GroupAnalysisTab(
                   groupId: widget.groupId,
@@ -115,27 +116,6 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
               tabs: _tabs,
               icons: _icons,
               onTap: (i) => setState(() => _tabIndex = i),
-            ),
-          ),
-
-          // ── Floating + button ───────────────────────────────────────────
-          Positioned(
-            right: 20,
-            bottom: 80 + MediaQuery.of(context).padding.bottom,
-            child: Material(
-              color: AppColors.primary,
-              elevation: 4,
-              shadowColor: AppColors.primary.withValues(alpha: 0.35),
-              borderRadius: BorderRadius.circular(14),
-              child: InkWell(
-                onTap: _showAddSheet,
-                borderRadius: BorderRadius.circular(14),
-                child: const SizedBox(
-                  width: 52,
-                  height: 52,
-                  child: Icon(Icons.add_rounded, color: Colors.white, size: 26),
-                ),
-              ),
             ),
           ),
         ],

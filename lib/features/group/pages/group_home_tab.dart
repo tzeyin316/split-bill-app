@@ -552,7 +552,13 @@ class _MetricCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border, width: 0.8),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -619,7 +625,13 @@ class _BalanceMetricCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.border, width: 0.8),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -651,7 +663,7 @@ class _BalanceMetricCard extends StatelessWidget {
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w700,
-              color: amount > 0.005 ? color : AppColors.textPrimary,
+              color: color,
             ),
           ),
         ],
@@ -692,7 +704,13 @@ class _DebtTile extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.surface,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.border, width: 0.8),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.05),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
         ),
         child: Row(
           children: [
@@ -849,93 +867,107 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
   Widget build(BuildContext context) {
     final safeBottom = MediaQuery.of(context).padding.bottom;
     final debt = widget.debt;
-    const orange = Color(0xFFE08A2C);
-    const blue = Colors.blue;
 
     return Container(
       margin: EdgeInsets.fromLTRB(12, 0, 12, 12 + safeBottom),
       decoration: BoxDecoration(
-        color: AppColors.background,
-        borderRadius: BorderRadius.circular(24),
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
       ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  GestureDetector(
-                    onTap: () => Navigator.pop(context),
-                    child: Container(
-                      width: 32,
-                      height: 32,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: AppColors.surfaceVariant,
-                        border: Border.all(color: AppColors.border, width: 1),
-                      ),
-                      child: const Icon(Icons.close_rounded,
-                          size: 16, color: AppColors.textPrimary),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
+              // ── Drag handle ─────────────────────────────────────────────
               Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
+                width: 36,
+                height: 4,
                 decoration: BoxDecoration(
-                  color: orange.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: orange.withValues(alpha: 0.30)),
-                ),
-                child: Column(
-                  children: [
-                    Text(
-                      '${debt.debtorName} need to pay ${debt.creditorName}',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: orange.withValues(alpha: 0.92)),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '${widget.baseCurrency} ${debt.amount.toStringAsFixed(2)}',
-                      style: const TextStyle(
-                          fontSize: 30,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary),
-                    ),
-                  ],
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(2),
                 ),
               ),
               const SizedBox(height: 24),
+
+              // ── Avatars + arrow + amount ─────────────────────────────────
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  // Debtor
+                  _SheetAvatar(name: debt.debtorName),
+                  const SizedBox(width: 14),
+                  // Arrow
+                  const Icon(Icons.arrow_forward_rounded,
+                      size: 16, color: AppColors.textHint),
+                  const SizedBox(width: 14),
+                  // Creditor
+                  _SheetAvatar(name: debt.creditorName),
+                ],
+              ),
+              const SizedBox(height: 12),
+
+              // Names
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    debt.debtorName,
+                    style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 8),
+                    child: Icon(Icons.arrow_forward_rounded,
+                        size: 12, color: AppColors.textHint),
+                  ),
+                  Text(
+                    debt.creditorName,
+                    style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+
+              // Amount
+              Text(
+                '${widget.baseCurrency} ${debt.amount.toStringAsFixed(2)}',
+                style: const TextStyle(
+                  fontSize: 26,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 28),
+
+              // ── Divider ──────────────────────────────────────────────────
+              const Divider(height: 1, color: AppColors.border),
+              const SizedBox(height: 20),
+
+              // ── Action buttons ───────────────────────────────────────────
               Row(
                 children: [
                   if (_iAmCreditor) ...[
                     Expanded(
-                      child: _PillActionButton(
+                      child: _OutlineButton(
+                        label: 'Remind',
                         onPressed: _submitting ? null : _requestPayment,
-                        color: blue,
-                        icon: Icons.notifications_active_rounded,
-                        label: 'Request',
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                   ],
                   Expanded(
-                    child: _PillActionButton(
-                      onPressed: _submitting ? null : _confirmAndSettle,
-                      color: AppColors.success,
-                      icon: Icons.check_circle_rounded,
+                    child: _SolidButton(
                       label: 'Mark as Paid',
                       loading: _submitting,
+                      onPressed: _submitting ? null : _confirmAndSettle,
                     ),
                   ),
                 ],
@@ -949,54 +981,102 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Pill action button — light background + border, matching ExpenseErrorBanner's
-// visual language (color.withValues(alpha: 0.08) fill, 0.25 alpha border).
+// Debt detail sheet sub-widgets
 // ─────────────────────────────────────────────────────────────────────────────
 
-class _PillActionButton extends StatelessWidget {
-  final VoidCallback? onPressed;
-  final Color color;
-  final IconData icon;
-  final String label;
-  final bool loading;
+class _SheetAvatar extends StatelessWidget {
+  final String name;
+  const _SheetAvatar({required this.name});
 
-  const _PillActionButton({
-    required this.onPressed,
-    required this.color,
-    required this.icon,
-    required this.label,
-    this.loading = false,
-  });
+  @override
+  Widget build(BuildContext context) {
+    final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
+    return Container(
+      width: 52,
+      height: 52,
+      decoration: BoxDecoration(
+        color: AppColors.primary.withValues(alpha: 0.10),
+        shape: BoxShape.circle,
+      ),
+      child: Center(
+        child: Text(
+          initial,
+          style: const TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: AppColors.primary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OutlineButton extends StatelessWidget {
+  final String label;
+  final VoidCallback? onPressed;
+  const _OutlineButton({required this.label, this.onPressed});
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onPressed,
       child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 14),
+        height: 48,
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.08),
+          color: AppColors.surface,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: color.withValues(alpha: 0.25)),
+          border: Border.all(color: AppColors.border, width: 1),
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (loading)
-              SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2, color: color),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: AppColors.textPrimary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SolidButton extends StatelessWidget {
+  final String label;
+  final bool loading;
+  final VoidCallback? onPressed;
+  const _SolidButton(
+      {required this.label, this.loading = false, this.onPressed});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onPressed,
+      child: Container(
+        height: 48,
+        decoration: BoxDecoration(
+          color: onPressed == null
+              ? AppColors.charcoal.withValues(alpha: 0.4)
+              : AppColors.charcoal,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        alignment: Alignment.center,
+        child: loading
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: Colors.white),
               )
-            else
-              Icon(icon, size: 18, color: color),
-            const SizedBox(width: 8),
-            Text(label,
-                style: TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w600, color: color)),
-          ],
-        ),
+            : Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
       ),
     );
   }

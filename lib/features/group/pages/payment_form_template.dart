@@ -35,8 +35,18 @@ const kPaymentCurrencies = [
 ];
 
 const kPaymentMonths = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
 ];
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -49,8 +59,8 @@ class PaymentEditSeed {
   final String toMemberId;
   final double oriAmount;
   final String currency;
-  final double exchangeRate;
-  final DateTime paymentDate;
+  final double? exchangeRate;
+  final DateTime date;
   final String? description;
 
   const PaymentEditSeed({
@@ -59,8 +69,8 @@ class PaymentEditSeed {
     required this.toMemberId,
     required this.oriAmount,
     required this.currency,
-    required this.exchangeRate,
-    required this.paymentDate,
+    this.exchangeRate,
+    required this.date,
     this.description,
   });
 }
@@ -149,68 +159,30 @@ class PaymentFormTemplate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.of(context).viewInsets.bottom;
-    return Container(
-      margin: EdgeInsets.fromLTRB(12, 0, 12, 12 + bottom),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(20),
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.background,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded,
+              color: AppColors.textPrimary),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: Text(
+          title,
+          style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary),
+        ),
+        centerTitle: false,
       ),
-      child: SingleChildScrollView(
+      body: SingleChildScrollView(
         child: Column(
-          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // ── Drag handle ─────────────────────────────────────────────────
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.border,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-            ),
-
-            // ── Title row ───────────────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 12, 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: () => Navigator.pop(context),
-                    child: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: const BoxDecoration(
-                        color: AppColors.surfaceVariant,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.close_rounded,
-                        size: 16,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
             if (loadingMembers)
               const Padding(
                 padding: EdgeInsets.all(24),
@@ -253,7 +225,7 @@ class PaymentFormTemplate extends StatelessWidget {
                             Text(
                               date == null
                                   ? 'Select a date'
-                                  : '${kPaymentMonths[date!.month - 1]} ${date!.day}, ${date!.year}',
+                                  : '${date!.day.toString().padLeft(2, '0')} ${kPaymentMonths[date!.month - 1]} ${date!.year}',
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w500,
@@ -353,8 +325,8 @@ class PaymentFormTemplate extends StatelessWidget {
                                 label: 'Receiver',
                                 value: toMemberId,
                                 members: members
-                                    .where((m) =>
-                                        m['member_id'] != fromMemberId)
+                                    .where(
+                                        (m) => m['member_id'] != fromMemberId)
                                     .toList(),
                                 hasError: toError != null,
                                 onChanged: onToChanged,
@@ -382,8 +354,7 @@ class PaymentFormTemplate extends StatelessWidget {
                           // Currency dropdown
                           Container(
                             width: 100,
-                            padding:
-                                const EdgeInsets.symmetric(horizontal: 10),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
                             decoration: BoxDecoration(
                               color: AppColors.surface,
                               borderRadius: BorderRadius.circular(10),
@@ -411,8 +382,7 @@ class PaymentFormTemplate extends StatelessWidget {
                                 hint: const Text(
                                   'CCY',
                                   style: TextStyle(
-                                      fontSize: 13,
-                                      color: AppColors.textHint),
+                                      fontSize: 13, color: AppColors.textHint),
                                 ),
                                 items: kPaymentCurrencies
                                     .map((c) => DropdownMenuItem<String>(
@@ -450,8 +420,8 @@ class PaymentFormTemplate extends StatelessWidget {
                                 ),
                                 border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(10),
-                                  borderSide: const BorderSide(
-                                      color: AppColors.border),
+                                  borderSide:
+                                      const BorderSide(color: AppColors.border),
                                 ),
                                 enabledBorder: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(10),
@@ -468,8 +438,8 @@ class PaymentFormTemplate extends StatelessWidget {
                                 ),
                                 errorBorder: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(10),
-                                  borderSide: const BorderSide(
-                                      color: AppColors.error),
+                                  borderSide:
+                                      const BorderSide(color: AppColors.error),
                                 ),
                                 focusedErrorBorder: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(10),
@@ -494,8 +464,7 @@ class PaymentFormTemplate extends StatelessWidget {
                           children: [
                             if (currencyError != null)
                               _FieldError(currencyError!),
-                            if (amountError != null)
-                              _FieldError(amountError!),
+                            if (amountError != null) _FieldError(amountError!),
                           ],
                         ),
                       ),
@@ -680,8 +649,7 @@ class PaymentFormTemplate extends StatelessWidget {
                             child: Row(
                               children: [
                                 const Icon(Icons.swap_horiz_rounded,
-                                    size: 14,
-                                    color: AppColors.textSecondary),
+                                    size: 14, color: AppColors.textSecondary),
                                 const SizedBox(width: 8),
                                 Text(
                                   '≈ $baseCurrency ${convertedAmount!.toStringAsFixed(2)}',
@@ -708,20 +676,50 @@ class PaymentFormTemplate extends StatelessWidget {
                 ),
               ],
 
-              // ── Save error banner ─────────────────────────────────────────
+              // ── Save error banner ───────────────────────────────────
               if (saveError != null)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
                   child: PaymentErrorBanner(message: saveError!),
                 ),
 
-              // ── Save button ───────────────────────────────────────────────
+              // ── Save button ─────────────────────────────────────────
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                child: PaymentSaveButton(
-                  label: saveLabel,
-                  loading: saving,
-                  onTap: onSave,
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  16,
+                  20,
+                  16 + MediaQuery.of(context).padding.bottom,
+                ),
+                child: GestureDetector(
+                  onTap: saving ? null : onSave,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    width: double.infinity,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      color: saving
+                          ? AppColors.primary.withValues(alpha: 0.7)
+                          : AppColors.primary,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    alignment: Alignment.center,
+                    child: saving
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(
+                                color: Colors.white, strokeWidth: 2),
+                          )
+                        : Text(
+                            saveLabel,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                  ),
                 ),
               ),
             ],
@@ -893,13 +891,11 @@ class PaymentErrorBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
         width: double.infinity,
-        padding:
-            const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
           color: AppColors.error.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(10),
-          border:
-              Border.all(color: AppColors.error.withValues(alpha: 0.25)),
+          border: Border.all(color: AppColors.error.withValues(alpha: 0.25)),
         ),
         child: Row(
           children: [

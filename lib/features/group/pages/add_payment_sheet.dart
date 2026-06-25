@@ -5,23 +5,27 @@ import '../../../core/theme/app_theme.dart';
 import '../../../data/services/currency_api.dart';
 import 'payment_form_template.dart';
 
-class AddPaymentSheet extends StatefulWidget {
+class AddPaymentPage extends StatefulWidget {
   final String groupId;
   final String baseCurrency;
   final VoidCallback onSaved;
 
-  const AddPaymentSheet({
+  /// When non-null the form opens in edit mode, pre-filled with seed values.
+  final PaymentEditSeed? editSeed;
+
+  const AddPaymentPage({
     super.key,
     required this.groupId,
     required this.baseCurrency,
     required this.onSaved,
+    this.editSeed,
   });
 
   @override
-  State<AddPaymentSheet> createState() => _AddPaymentSheetState();
+  State<AddPaymentPage> createState() => _AddPaymentPageState();
 }
 
-class _AddPaymentSheetState extends State<AddPaymentSheet> {
+class _AddPaymentPageState extends State<AddPaymentPage> {
   final _client = Supabase.instance.client;
   static const _uuid = Uuid();
 
@@ -66,7 +70,20 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
   @override
   void initState() {
     super.initState();
-    _selectedCurrency = widget.baseCurrency;
+    final seed = widget.editSeed;
+    if (seed != null) {
+      _selectedCurrency = seed.currency;
+      _fromMemberId = seed.fromMemberId;
+      _toMemberId = seed.toMemberId;
+      _date = seed.date;
+      _amountCtrl.text = seed.oriAmount.toStringAsFixed(2);
+      if (seed.exchangeRate != null) {
+        _rateCtrl.text = seed.exchangeRate!.toStringAsFixed(4);
+      }
+      _descCtrl.text = seed.description ?? '';
+    } else {
+      _selectedCurrency = widget.baseCurrency;
+    }
     _loadMembers();
     _amountCtrl.addListener(() => setState(() {}));
     _rateCtrl.addListener(() => setState(() {}));
@@ -170,8 +187,7 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
       final rate = isSame ? 1.0 : _parsedRate!;
       final converted = isSame ? amount : _convertedAmount!;
 
-      await _client.from('payment').insert({
-        'payment_id': _uuid.v4(),
+      final payload = {
         'from_member_id': _fromMemberId,
         'to_member_id': _toMemberId,
         'group_id': widget.groupId,
@@ -182,7 +198,22 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
         'currency': _selectedCurrency,
         'exchange_rate': rate,
         'payment_date': _date!.toUtc().toIso8601String(),
-      });
+      };
+
+      final seed = widget.editSeed;
+      if (seed != null) {
+        // Edit — update the existing row.
+        await _client
+            .from('payment')
+            .update(payload)
+            .eq('payment_id', seed.paymentId);
+      } else {
+        // New — insert with a fresh UUID.
+        await _client.from('payment').insert({
+          'payment_id': _uuid.v4(),
+          ...payload,
+        });
+      }
 
       if (mounted) {
         Navigator.pop(context);
@@ -272,8 +303,8 @@ class _AddPaymentSheetState extends State<AddPaymentSheet> {
   @override
   Widget build(BuildContext context) {
     return PaymentFormTemplate(
-      title: 'Record Payment',
-      saveLabel: 'Save Payment',
+      title: widget.editSeed != null ? 'Edit Payment' : 'Record Payment',
+      saveLabel: widget.editSeed != null ? 'Update Payment' : 'Save Payment',
       members: _members,
       loadingMembers: _loadingMembers,
       fromMemberId: _fromMemberId,
