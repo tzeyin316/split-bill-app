@@ -45,7 +45,7 @@ class CreateGroupPage extends StatefulWidget {
 class _CreateGroupPageState extends State<CreateGroupPage> {
   final _titleCtrl = TextEditingController();
   String _selectedCurrency = 'MYR';
-  
+
   final List<TextEditingController> _memberCtrls = [];
 
   bool _loading = false;
@@ -60,14 +60,14 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
   Future<void> _setupInitialCurrentUser() async {
     final userId = Supabase.instance.client.auth.currentUser?.id ?? '';
     String initialName = 'Me';
-    
+
     if (userId.isNotEmpty) {
       final profile = await LocalDatabase.instance.getProfile(userId);
       if (profile != null && profile['username'] != null) {
         initialName = profile['username'] as String;
       }
     }
-    
+
     setState(() {
       _memberCtrls.add(TextEditingController(text: initialName));
     });
@@ -110,7 +110,10 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
     }
 
     final userId = Supabase.instance.client.auth.currentUser?.id ?? '';
-    setState(() { _loading = true; _errorMessage = null; });
+    setState(() {
+      _loading = true;
+      _errorMessage = null;
+    });
 
     final result = await GroupController.instance.createGroup(
       groupName: title,
@@ -148,177 +151,181 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
                 fontWeight: FontWeight.w600,
                 color: AppColors.textPrimary)),
       ),
-      body: _memberCtrls.isEmpty 
-        ? const Center(child: CircularProgressIndicator(color: AppColors.primary, strokeWidth: 2))
-        : SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // ── Title ────────────────────────────────────────────────────
-            const _Label('Title'),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _titleCtrl,
-              textInputAction: TextInputAction.done,
-              style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.textPrimary),
-              decoration: InputDecoration(
-                hintText: 'E.g. KL Trip',
-                hintStyle: const TextStyle(
-                    color: AppColors.textHint, fontSize: 14),
-                filled: true,
-                fillColor: AppColors.surface,
-                contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14, vertical: 14),
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(
-                        color: AppColors.border)),
-                enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(
-                        color: AppColors.border)),
-                focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(
-                        color: AppColors.charcoal, width: 1.5)),
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // ── Currency ─────────────────────────────────────────────────
-            const _Label('Currency'),
-            const SizedBox(height: 8),
-            _CurrencyDropdown(
-              value: _selectedCurrency,
-              onChanged: (v) => setState(() => _selectedCurrency = v!),
-            ),
-
-            const SizedBox(height: 24),
-
-            // ── Participants ─────────────────────────────────────────────
-            const _Label('Participants'),
-            const SizedBox(height: 8),
-            Container(
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border, width: 0.8),
-              ),
+      body: _memberCtrls.isEmpty
+          ? const Center(
+              child: CircularProgressIndicator(
+                  color: AppColors.primary, strokeWidth: 2))
+          : SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ...List.generate(_memberCtrls.length, (i) {
-                    return Column(
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 4),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  controller: _memberCtrls[i],
-                                  textInputAction:
-                                      TextInputAction.next,
-                                  style: const TextStyle(
-                                      fontSize: 14,
-                                      color: AppColors.textPrimary),
-                                  decoration: InputDecoration(
-                                    hintText: i == 0 ? 'Your Name' : 'Person ${i + 1}',
-                                    hintStyle: const TextStyle(
-                                        color: AppColors.textHint,
-                                        fontSize: 14),
-                                    border: InputBorder.none,
-                                    enabledBorder: InputBorder.none,
-                                    focusedBorder: InputBorder.none,
-                                    contentPadding:
-                                        const EdgeInsets.symmetric(
-                                            vertical: 12),
-                                  ),
-                                ),
-                              ),
-                              if (i > 0)
-                                GestureDetector(
-                                  onTap: () => _removeMember(i),
-                                  child: const Padding(
-                                    padding: EdgeInsets.all(6),
-                                    child: Icon(
-                                        Icons.remove_circle_outline_rounded,
-                                        size: 18,
-                                        color: AppColors.textHint),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        if (i < _memberCtrls.length - 1)
-                          const Divider(
-                              height: 1,
-                              thickness: 0.8,
-                              indent: 14,
-                              endIndent: 14,
-                              color: AppColors.border),
-                      ],
-                    );
-                  }),
-                  const Divider(
-                      height: 1,
-                      thickness: 0.8,
-                      indent: 14,
-                      endIndent: 14,
-                      color: AppColors.border),
-                  Material(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      borderRadius: const BorderRadius.vertical(
-                          bottom: Radius.circular(14)),
-                      onTap: _addMember,
-                      child: const Padding(
-                        padding: EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 14),
-                        child: Row(
-                          children: [
-                            Icon(Icons.add_rounded,
-                                size: 16, color: AppColors.primary),
-                            SizedBox(width: 6),
-                            Text('Add',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500,
-                                  color: AppColors.primary,
-                                )),
-                          ],
-                        ),
-                      ),
+                  // ── Title ────────────────────────────────────────────────────
+                  const _Label('Title'),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _titleCtrl,
+                    textInputAction: TextInputAction.done,
+                    style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textPrimary),
+                    decoration: InputDecoration(
+                      hintText: 'E.g. KL Trip',
+                      hintStyle: const TextStyle(
+                          color: AppColors.textHint, fontSize: 14),
+                      filled: true,
+                      fillColor: AppColors.surface,
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 14),
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide:
+                              const BorderSide(color: AppColors.border)),
+                      enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide:
+                              const BorderSide(color: AppColors.border)),
+                      focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(
+                              color: AppColors.charcoal, width: 1.5)),
                     ),
                   ),
+
+                  const SizedBox(height: 24),
+
+                  // ── Currency ─────────────────────────────────────────────────
+                  const _Label('Currency'),
+                  const SizedBox(height: 8),
+                  _CurrencyDropdown(
+                    value: _selectedCurrency,
+                    onChanged: (v) => setState(() => _selectedCurrency = v!),
+                  ),
+
+                  const SizedBox(height: 24),
+
+                  // ── Participants ─────────────────────────────────────────────
+                  const _Label('Participants'),
+                  const SizedBox(height: 8),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.border, width: 0.8),
+                    ),
+                    child: Column(
+                      children: [
+                        ...List.generate(_memberCtrls.length, (i) {
+                          return Column(
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 14, vertical: 4),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _memberCtrls[i],
+                                        textInputAction: TextInputAction.next,
+                                        style: const TextStyle(
+                                            fontSize: 14,
+                                            color: AppColors.textPrimary),
+                                        decoration: InputDecoration(
+                                          hintText: i == 0
+                                              ? 'Your Name'
+                                              : 'Person ${i + 1}',
+                                          hintStyle: const TextStyle(
+                                              color: AppColors.textHint,
+                                              fontSize: 14),
+                                          border: InputBorder.none,
+                                          enabledBorder: InputBorder.none,
+                                          focusedBorder: InputBorder.none,
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                  vertical: 12),
+                                        ),
+                                      ),
+                                    ),
+                                    if (i > 0)
+                                      GestureDetector(
+                                        onTap: () => _removeMember(i),
+                                        child: const Padding(
+                                          padding: EdgeInsets.all(6),
+                                          child: Icon(
+                                              Icons
+                                                  .remove_circle_outline_rounded,
+                                              size: 18,
+                                              color: Color(0xFFE57373)),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              if (i < _memberCtrls.length - 1)
+                                const Divider(
+                                    height: 1,
+                                    thickness: 0.8,
+                                    indent: 14,
+                                    endIndent: 14,
+                                    color: AppColors.border),
+                            ],
+                          );
+                        }),
+                        const Divider(
+                            height: 1,
+                            thickness: 0.8,
+                            indent: 14,
+                            endIndent: 14,
+                            color: AppColors.border),
+                        Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            borderRadius: const BorderRadius.vertical(
+                                bottom: Radius.circular(14)),
+                            onTap: _addMember,
+                            child: const Padding(
+                              padding: EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 14),
+                              child: Row(
+                                children: [
+                                  Icon(Icons.add_rounded,
+                                      size: 16, color: AppColors.primary),
+                                  SizedBox(width: 6),
+                                  Text('Add',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w500,
+                                        color: AppColors.primary,
+                                      )),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 24),
+
+                  // ── Error ─────────────────────────────────────────────────────
+                  if (_errorMessage != null) ...[
+                    _ErrorBanner(message: _errorMessage!),
+                    const SizedBox(height: 16),
+                  ],
+
+                  // ── Create Button ─────────────────────────────────────────────
+                  _PrimaryButton(
+                    label: 'Create New Group',
+                    loading: _loading,
+                    onTap: _onCreate,
+                  ),
+
+                  const SizedBox(height: 32),
                 ],
               ),
             ),
-
-            const SizedBox(height: 24),
-
-            // ── Error ─────────────────────────────────────────────────────
-            if (_errorMessage != null) ...[
-              _ErrorBanner(message: _errorMessage!),
-              const SizedBox(height: 16),
-            ],
-
-            // ── Create Button ─────────────────────────────────────────────
-            _PrimaryButton(
-              label: 'Create New Group',
-              loading: _loading,
-              onTap: _onCreate,
-            ),
-
-            const SizedBox(height: 32),
-          ],
-        ),
-      ),
     );
   }
 }

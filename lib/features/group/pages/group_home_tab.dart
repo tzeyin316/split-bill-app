@@ -311,34 +311,6 @@ class GroupHomeTabState extends State<GroupHomeTab> {
       onRefresh: _load,
       child: CustomScrollView(
         slivers: [
-          // ── App bar ────────────────────────────────────────────────────────
-          SliverAppBar(
-            backgroundColor: AppColors.surface,
-            surfaceTintColor: Colors.transparent,
-            elevation: 0,
-            pinned: true,
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back_rounded,
-                  color: AppColors.textPrimary),
-              onPressed: () => Navigator.pop(context),
-            ),
-            title: Row(
-              children: [
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    widget.groupName,
-                    style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ),
-
           if (_loading)
             const SliverFillRemaining(
               child: Center(
@@ -369,10 +341,25 @@ class GroupHomeTabState extends State<GroupHomeTab> {
               ),
             )
           else ...[
+            // ── Overview label ───────────────────────────────────────────
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
+                child: Text(
+                  'Overview',
+                  style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary,
+                      letterSpacing: 0.3),
+                ),
+              ),
+            ),
+
             // ── Expense Metrics ───────────────────────────────────────────
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
                 child: Row(
                   children: [
                     Expanded(
@@ -552,13 +539,6 @@ class _MetricCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -625,13 +605,6 @@ class _BalanceMetricCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.05),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -871,93 +844,91 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
     return Container(
       margin: EdgeInsets.fromLTRB(12, 0, 12, 12 + safeBottom),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: AppColors.background,
         borderRadius: BorderRadius.circular(20),
       ),
       child: SafeArea(
         top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // ── Drag handle ─────────────────────────────────────────────
-              Container(
-                width: 36,
-                height: 4,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // ── Grey drag-handle strip, white pill ─────────────────
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              decoration: const BoxDecoration(
+                color: AppColors.background,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              ),
+              child: Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.charcoalLight,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+            ),
+
+            // ── Hero container ────────────────────────────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 24),
                 decoration: BoxDecoration(
-                  color: AppColors.border,
-                  borderRadius: BorderRadius.circular(2),
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(16),
                 ),
-              ),
-              const SizedBox(height: 24),
-
-              // ── Avatars + arrow + amount ─────────────────────────────────
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  // Debtor
-                  _SheetAvatar(name: debt.debtorName),
-                  const SizedBox(width: 14),
-                  // Arrow
-                  const Icon(Icons.arrow_forward_rounded,
-                      size: 16, color: AppColors.textHint),
-                  const SizedBox(width: 14),
-                  // Creditor
-                  _SheetAvatar(name: debt.creditorName),
-                ],
-              ),
-              const SizedBox(height: 12),
-
-              // Names
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    debt.debtorName,
-                    style: const TextStyle(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        _SheetAvatar(name: debt.debtorName),
+                        const SizedBox(width: 16),
+                        const Icon(Icons.arrow_forward_rounded,
+                            size: 18, color: AppColors.primary),
+                        const SizedBox(width: 16),
+                        _SheetAvatar(name: debt.creditorName),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      '${debt.debtorName} owes ${debt.creditorName}',
+                      style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary),
-                  ),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 8),
-                    child: Icon(Icons.arrow_forward_rounded,
-                        size: 12, color: AppColors.textHint),
-                  ),
-                  Text(
-                    debt.creditorName,
-                    style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-
-              // Amount
-              Text(
-                '${widget.baseCurrency} ${debt.amount.toStringAsFixed(2)}',
-                style: const TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+                        color: AppColors.primary.withValues(alpha: 0.85),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '${widget.baseCurrency} ${debt.amount.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 28),
+            ),
 
-              // ── Divider ──────────────────────────────────────────────────
-              const Divider(height: 1, color: AppColors.border),
-              const SizedBox(height: 20),
-
-              // ── Action buttons ───────────────────────────────────────────
-              Row(
+            // ── Action buttons ─────────────────────────────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              child: Row(
                 children: [
                   if (_iAmCreditor) ...[
                     Expanded(
                       child: _OutlineButton(
                         label: 'Remind',
+                        icon: Icons.notifications_rounded,
                         onPressed: _submitting ? null : _requestPayment,
                       ),
                     ),
@@ -972,8 +943,8 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
                   ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -995,7 +966,7 @@ class _SheetAvatar extends StatelessWidget {
       width: 52,
       height: 52,
       decoration: BoxDecoration(
-        color: AppColors.primary.withValues(alpha: 0.10),
+        color: AppColors.primary.withValues(alpha: 0.12),
         shape: BoxShape.circle,
       ),
       child: Center(
@@ -1014,8 +985,9 @@ class _SheetAvatar extends StatelessWidget {
 
 class _OutlineButton extends StatelessWidget {
   final String label;
+  final IconData? icon;
   final VoidCallback? onPressed;
-  const _OutlineButton({required this.label, this.onPressed});
+  const _OutlineButton({required this.label, this.icon, this.onPressed});
 
   @override
   Widget build(BuildContext context) {
@@ -1024,18 +996,33 @@ class _OutlineButton extends StatelessWidget {
       child: Container(
         height: 48,
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: AppColors.primary,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border, width: 1),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.primary.withValues(alpha: 0.30),
+              blurRadius: 8,
+              offset: const Offset(0, 3),
+            ),
+          ],
         ),
         alignment: Alignment.center,
-        child: Text(
-          label,
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: AppColors.textPrimary,
-          ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (icon != null) ...[
+              Icon(icon, size: 16, color: Colors.white),
+              const SizedBox(width: 6),
+            ],
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -1060,6 +1047,15 @@ class _SolidButton extends StatelessWidget {
               ? AppColors.charcoal.withValues(alpha: 0.4)
               : AppColors.charcoal,
           borderRadius: BorderRadius.circular(12),
+          boxShadow: onPressed == null
+              ? []
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.18),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
         ),
         alignment: Alignment.center,
         child: loading

@@ -269,34 +269,6 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           onRefresh: _load,
           child: CustomScrollView(
             slivers: [
-              // ── App bar ────────────────────────────────────────────────────────
-              SliverAppBar(
-                backgroundColor: AppColors.surface,
-                surfaceTintColor: Colors.transparent,
-                elevation: 0,
-                pinned: true,
-                leading: IconButton(
-                  icon: const Icon(Icons.arrow_back_rounded,
-                      color: AppColors.textPrimary),
-                  onPressed: () => Navigator.pop(context),
-                ),
-                title: Row(
-                  children: [
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        widget.groupName,
-                        style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.textPrimary),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
               if (_loading)
                 const SliverFillRemaining(
                   child: Center(

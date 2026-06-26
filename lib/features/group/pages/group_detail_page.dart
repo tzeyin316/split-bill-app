@@ -6,6 +6,7 @@ import 'group_home_tab.dart';
 import 'group_analysis_tab.dart';
 import 'add_expense_sheet.dart';
 import 'add_payment_sheet.dart';
+import 'edit_group_page.dart';
 
 class GroupDetailPage extends StatefulWidget {
   final String groupId;
@@ -30,11 +31,157 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
   static const _icons = [
     Icons.home_rounded,
     Icons.receipt_long_rounded,
-    Icons.bar_chart_rounded, // Keeps Analysis icon
+    Icons.bar_chart_rounded,
   ];
 
   // Key lets us call refresh from outside the tab widget
   final _activityKey = GlobalKey<GroupActivityTabState>();
+  final _menuKey = GlobalKey();
+
+  // ── More options popup ─────────────────────────────────────────────────────
+
+  void _showMoreMenu(BuildContext buttonContext) async {
+    final renderBox = _menuKey.currentContext?.findRenderObject() as RenderBox?;
+    final overlay =
+        Navigator.of(context).overlay!.context.findRenderObject() as RenderBox;
+
+    final offset = renderBox != null
+        ? renderBox.localToGlobal(Offset.zero, ancestor: overlay)
+        : Offset(MediaQuery.of(context).size.width - 16, kToolbarHeight);
+
+    final action = await showMenu<_GroupMenuAction>(
+      context: context,
+      color: Colors.white,
+      elevation: 4,
+      shadowColor: Colors.black.withValues(alpha: 0.10),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.zero,
+        side: const BorderSide(color: AppColors.border, width: 0.6),
+      ),
+      position: RelativeRect.fromLTRB(
+        offset.dx - 140,
+        offset.dy + (renderBox?.size.height ?? 40) + 4,
+        MediaQuery.of(context).size.width -
+            offset.dx -
+            (renderBox?.size.width ?? 0) +
+            8,
+        0,
+      ),
+      items: [
+        PopupMenuItem<_GroupMenuAction>(
+          value: _GroupMenuAction.edit,
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: const Row(
+            children: [
+              Icon(Icons.edit_outlined, size: 16, color: AppColors.textPrimary),
+              SizedBox(width: 10),
+              Text('Edit Group',
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.textPrimary)),
+            ],
+          ),
+        ),
+        PopupMenuItem<_GroupMenuAction>(
+          enabled: false,
+          height: 1,
+          padding: EdgeInsets.zero,
+          child:
+              const Divider(height: 1, thickness: 0.6, color: AppColors.border),
+        ),
+        PopupMenuItem<_GroupMenuAction>(
+          value: _GroupMenuAction.leave,
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: const Row(
+            children: [
+              Icon(Icons.exit_to_app_rounded, size: 16, color: AppColors.error),
+              SizedBox(width: 10),
+              Text('Leave Group',
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.error)),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    if (action == null || !mounted) return;
+    switch (action) {
+      case _GroupMenuAction.edit:
+        _openEditGroup();
+        break;
+      case _GroupMenuAction.leave:
+        _confirmLeaveGroup();
+        break;
+    }
+  }
+
+  void _openEditGroup() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => EditGroupPage(
+          groupId: widget.groupId,
+          groupName: widget.groupName,
+          baseCurrency: widget.baseCurrency,
+          onSaved: () => _activityKey.currentState?.reload(),
+        ),
+      ),
+    );
+  }
+
+  void _confirmLeaveGroup() {
+    showDialog(
+      context: context,
+      builder: (_) => _LeaveGroupDialog(
+        groupName: widget.groupName,
+        onConfirm: () async {
+          Navigator.pop(context);
+          await _leaveGroup();
+        },
+      ),
+    );
+  }
+
+  Future<void> _leaveGroup() async {
+    try {
+      final uid = Supabase.instance.client.auth.currentUser?.id;
+      if (uid == null) return;
+
+      await Supabase.instance.client
+          .from('member')
+          .update({'status': 'left'})
+          .eq('group_id', widget.groupId)
+          .eq('user_id', uid);
+
+      if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not leave group: ${e.toString()}')),
+        );
+      }
+    }
+  }
+
+  Widget _buildMoreMenuButton() {
+    return GestureDetector(
+      key: _menuKey,
+      onTapDown: (details) => _showMoreMenu(context),
+      child: const Padding(
+        padding: EdgeInsets.all(8),
+        child: Icon(Icons.more_vert_rounded,
+            color: AppColors.textPrimary, size: 22),
+      ),
+    );
+  }
+
+  // ── Add sheet ───────────────────────────────────────────────────────────────
 
   void _showAddSheet() {
     showModalBottomSheet(
@@ -76,6 +223,26 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded,
+              color: AppColors.textPrimary),
+          onPressed: () => Navigator.pop(context),
+        ),
+        centerTitle: true,
+        title: Text(
+          widget.groupName,
+          style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary),
+          overflow: TextOverflow.ellipsis,
+        ),
+        actions: [_buildMoreMenuButton()],
+      ),
       body: Stack(
         children: [
           // ── Tab body — padded at bottom for floating nav ────────────────
@@ -335,4 +502,115 @@ class _Divider extends StatelessWidget {
       indent: 20,
       endIndent: 20,
       color: AppColors.border);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Group menu action enum
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum _GroupMenuAction { edit, leave }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Delete group confirmation sheet
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _LeaveGroupDialog extends StatelessWidget {
+  final String groupName;
+  final VoidCallback onConfirm;
+  const _LeaveGroupDialog({required this.groupName, required this.onConfirm});
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 32),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: AppColors.error.withValues(alpha: 0.10),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.exit_to_app_rounded,
+                  color: AppColors.error, size: 24),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Leave "$groupName"?',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'You will no longer be able to view or add expenses in this group.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+            ),
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                Expanded(
+                  child: _DialogBtn(
+                    label: 'Cancel',
+                    onTap: () => Navigator.pop(context),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _DialogBtn(
+                    label: 'Leave',
+                    color: AppColors.error,
+                    onTap: onConfirm,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DialogBtn extends StatelessWidget {
+  final String label;
+  final Color? color;
+  final VoidCallback onTap;
+  const _DialogBtn({required this.label, this.color, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final isSolid = color != null;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        height: 46,
+        decoration: BoxDecoration(
+          color: isSolid ? color : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          border:
+              isSolid ? null : Border.all(color: AppColors.border, width: 1),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+            color: isSolid ? Colors.white : AppColors.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
 }
