@@ -12,7 +12,7 @@ class TaxPage extends StatelessWidget {
     return Column(
       children: [
         Container(
-          color: AppColors.surface,
+          color: AppColors.background,
           width: double.infinity,
           padding: EdgeInsets.only(
             top: MediaQuery.of(context).padding.top + 14,

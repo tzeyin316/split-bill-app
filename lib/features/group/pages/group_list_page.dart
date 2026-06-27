@@ -17,11 +17,24 @@ class GroupListPage extends StatefulWidget {
 class _GroupListPageState extends State<GroupListPage> {
   List<Map<String, dynamic>> _groups = [];
   bool _loading = true;
+  String _firstName = '';
 
   @override
   void initState() {
     super.initState();
     _loadGroups();
+    _loadUserName();
+  }
+
+  Future<void> _loadUserName() async {
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId == null) return;
+    final data = await Supabase.instance.client
+        .from('profile')
+        .select('username')
+        .eq('user_id', userId)
+        .single();
+    if (mounted) setState(() => _firstName = data['username'] as String? ?? '');
   }
 
   Future<void> _loadGroups() async {
@@ -64,7 +77,10 @@ class _GroupListPageState extends State<GroupListPage> {
         children: [
           Column(
             children: [
-              const _GroupHeader(),
+              _GroupHeader(
+                firstName: _firstName,
+                groupCount: _loading ? 0 : _groups.length,
+              ),
               Expanded(
                 child: _loading
                     ? const Center(
@@ -134,28 +150,46 @@ class _GroupListPageState extends State<GroupListPage> {
 // ── Header ────────────────────────────────────────────────────────────────────
 
 class _GroupHeader extends StatelessWidget {
-  const _GroupHeader();
+  final String firstName;
+  final int groupCount;
+  const _GroupHeader({required this.firstName, required this.groupCount});
 
   @override
   Widget build(BuildContext context) {
+    final name = firstName.isNotEmpty ? firstName : 'there';
     return Container(
-      color: AppColors.surface,
+      color: AppColors.background,
       width: double.infinity,
       padding: EdgeInsets.only(
-        top: MediaQuery.of(context).padding.top + 14,
+        top: MediaQuery.of(context).padding.top + 20,
         left: 20,
         right: 20,
-        bottom: 14,
+        bottom: 16,
       ),
-      child: Center(
-        child: Text(
-          'Groups',
-          style: GoogleFonts.inter(
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Hey $name !',
+            style: GoogleFonts.inter(
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
           ),
-        ),
+          const SizedBox(height: 4),
+          Text(
+            groupCount == 0
+                ? 'No groups yet — create one to get started.'
+                : groupCount == 1
+                    ? 'You have 1 active group.'
+                    : 'You have $groupCount active groups.',
+            style: const TextStyle(
+              fontSize: 13,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
       ),
     );
   }

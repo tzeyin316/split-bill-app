@@ -459,7 +459,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   children: [
                     // ── Header bar ────────────────────────────────────────
                     Container(
-                      color: AppColors.surface,
+                      color: AppColors.background,
                       width: double.infinity,
                       padding: EdgeInsets.only(
                         top: MediaQuery.of(context).padding.top + 14,
@@ -769,7 +769,7 @@ class _Divider extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const Padding(
-      padding: EdgeInsets.only(left: 46),
+      padding: EdgeInsets.only(left: 15, right: 15),
       child: Divider(height: 0.8, thickness: 0.8, color: AppColors.border),
     );
   }
