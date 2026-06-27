@@ -3,7 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/currency_api.dart';
-import 'payment_form_template.dart';
+import '../widgets/payment_form_widgets.dart';
 
 class AddPaymentPage extends StatefulWidget {
   final String groupId;

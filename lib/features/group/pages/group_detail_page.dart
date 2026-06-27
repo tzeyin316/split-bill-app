@@ -4,8 +4,8 @@ import '../../../core/theme/app_theme.dart';
 import 'group_activity_tab.dart';
 import 'group_home_tab.dart';
 import 'group_analysis_tab.dart';
-import 'add_expense_sheet.dart';
-import 'add_payment_sheet.dart';
+import 'expense_sheet.dart';
+import 'payment_sheet.dart';
 import 'edit_group_page.dart';
 
 class GroupDetailPage extends StatefulWidget {

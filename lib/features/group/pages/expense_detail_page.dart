@@ -3,8 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
-import 'add_expense_sheet.dart';
-import 'expense_form_widgets.dart';
+import '../../../core/utils/expense_utils.dart';
+import 'expense_sheet.dart';
+import '../widgets/expense_form_widgets.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ExpenseDetailPage
@@ -455,8 +456,7 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
                     if (_items.isNotEmpty)
                       _TotalRow(
                           label: 'Subtotal',
-                          value:
-                              '${item.rawCurrency} '
+                          value: '${item.rawCurrency} '
                               '${_computeRawSubtotal().toStringAsFixed(2)}',
                           isSub: true),
                     // Tax rows — always show original-currency tax_amount
@@ -604,7 +604,7 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
 
   String _taxReliefLabel(String code) {
     final entry = kTaxReliefEntries.where((e) => e.code == code).firstOrNull;
-    return entry != null ? entry.label.trim() : code;
+    return entry != null ? entry.label : code;
   }
 }
 
@@ -823,7 +823,8 @@ class _TotalRow extends StatelessWidget {
               style: TextStyle(
                   fontSize: 13,
                   fontWeight: isSub ? FontWeight.w500 : FontWeight.w700,
-                  color: isSub ? AppColors.textSecondary : AppColors.textPrimary)),
+                  color:
+                      isSub ? AppColors.textSecondary : AppColors.textPrimary)),
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -831,7 +832,8 @@ class _TotalRow extends StatelessWidget {
                   style: TextStyle(
                       fontSize: isSub ? 13 : 16,
                       fontWeight: isSub ? FontWeight.w600 : FontWeight.w800,
-                      color: isSub ? AppColors.textPrimary : AppColors.primary)),
+                      color:
+                          isSub ? AppColors.textPrimary : AppColors.primary)),
               if (subValue != null)
                 Text(subValue!,
                     style: const TextStyle(

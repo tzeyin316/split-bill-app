@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
-import 'add_payment_sheet.dart';
-import 'payment_form_template.dart' show PaymentEditSeed;
+import 'payment_sheet.dart';
+import '../widgets/payment_form_widgets.dart' show PaymentEditSeed;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PaymentDetailPage

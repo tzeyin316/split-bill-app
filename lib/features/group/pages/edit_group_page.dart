@@ -2,37 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/theme/app_theme.dart';
-
-const _kCurrencies = [
-  ('Malaysian Ringgit', 'MYR'),
-  ('US Dollar', 'USD'),
-  ('Euro', 'EUR'),
-  ('British Pound', 'GBP'),
-  ('Singapore Dollar', 'SGD'),
-  ('Swiss Franc', 'CHF'),
-  ('Canadian Dollar', 'CAD'),
-  ('Australian Dollar', 'AUD'),
-  ('Brunei Dollar', 'BND'),
-  ('Chinese Yuan', 'CNY'),
-  ('Japanese Yen', 'JPY'),
-  ('South Korean Won', 'KRW'),
-  ('Thai Baht', 'THB'),
-  ('Indonesian Rupiah', 'IDR'),
-  ('Vietnamese Dong', 'VND'),
-  ('Hong Kong Dollar', 'HKD'),
-  ('New Taiwan Dollar', 'TWD'),
-  ('Indian Rupee', 'INR'),
-  ('Philippine Peso', 'PHP'),
-  ('Pakistani Rupee', 'PKR'),
-  ('Saudi Riyal', 'SAR'),
-  ('Nepalese Rupee', 'NPR'),
-  ('UAE Dirham', 'AED'),
-  ('Myanmar Kyat', 'MMK'),
-  ('Cambodian Riel', 'KHR'),
-  ('Egyptian Pound', 'EGP'),
-  ('New Zealand Dollar', 'NZD'),
-  ('Special Drawing Rights', 'SDR'),
-];
+import '../../../core/utils/expense_utils.dart';
 
 class EditGroupPage extends StatefulWidget {
   final String groupId;
@@ -609,7 +579,7 @@ class _CurrencyReadOnly extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = _kCurrencies
+    final label = kGroupCurrencies
         .firstWhere((c) => c.$2 == value, orElse: () => (value, value))
         .$1;
     return Container(

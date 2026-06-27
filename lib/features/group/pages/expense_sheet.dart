@@ -7,7 +7,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../data/services/currency_api.dart';
 import '../../../core/theme/app_theme.dart';
-import 'expense_form_widgets.dart';
+import '../widgets/expense_form_widgets.dart';
 
 // ── Edit-mode seed data ────────────────────────────────────────────────────────
 //
@@ -1117,7 +1117,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
                 width: 88,
                 child: ExpenseDropdown<String>(
                   value: _currency,
-                  items: kExpenseCurrencies,
+                  items: kGroupCurrencies.map((c) => c.$2).toList(),
                   labelOf: (v) => v,
                   onChanged: (v) {
                     setState(() {

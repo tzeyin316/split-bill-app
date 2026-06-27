@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
-import '../auth/controllers/auth_controller.dart';
+import '../../auth/controllers/auth_controller.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
@@ -447,109 +448,122 @@ class _ProfilePageState extends State<ProfilePage> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: _loading
-          ? const Center(
-              child: CircularProgressIndicator(color: AppColors.primary))
-          : CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        // ── Header ───────────────────────────────────────
-                        const Text(
+    return _loading
+        ? const Center(
+            child: CircularProgressIndicator(color: AppColors.primary))
+        : CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // ── Header bar ────────────────────────────────────────
+                    Container(
+                      color: AppColors.surface,
+                      width: double.infinity,
+                      padding: EdgeInsets.only(
+                        top: MediaQuery.of(context).padding.top + 14,
+                        left: 20,
+                        right: 20,
+                        bottom: 14,
+                      ),
+                      child: Center(
+                        child: Text(
                           'Profile',
-                          style: TextStyle(
-                            fontSize: 24,
+                          style: GoogleFonts.inter(
+                            fontSize: 17,
                             fontWeight: FontWeight.w700,
                             color: AppColors.textPrimary,
                           ),
                         ),
-                        const SizedBox(height: 24),
+                      ),
+                    ),
 
-                        // ── Avatar + name ────────────────────────────────
-                        Center(
-                          child: Column(
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Center(
+                            child: Column(
+                              children: [
+                                _Avatar(username: _username),
+                                const SizedBox(height: 12),
+                                Text(
+                                  _username ?? '—',
+                                  style: const TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  _email ?? '',
+                                  style: const TextStyle(
+                                    fontSize: 13,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                          const SizedBox(height: 32),
+
+                          // ── Account info card ────────────────────────────
+                          _SectionLabel('Account'),
+                          const SizedBox(height: 8),
+                          _InfoCard(
                             children: [
-                              _Avatar(username: _username),
-                              const SizedBox(height: 12),
-                              Text(
-                                _username ?? '—',
-                                style: const TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
+                              _InfoRow(
+                                icon: Icons.person_outline_rounded,
+                                label: 'Username',
+                                value: _username ?? '—',
+                                onTap: _showEditUsernameSheet,
+                                trailing: const Icon(
+                                  Icons.edit_outlined,
+                                  size: 16,
+                                  color: AppColors.textHint,
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                _email ?? '',
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  color: AppColors.textSecondary,
-                                ),
+                              const _Divider(),
+                              _InfoRow(
+                                icon: Icons.mail_outline_rounded,
+                                label: 'Email',
+                                value: _email ?? '—',
                               ),
                             ],
                           ),
-                        ),
 
-                        const SizedBox(height: 32),
+                          const SizedBox(height: 32),
 
-                        // ── Account info card ────────────────────────────
-                        _SectionLabel('Account'),
-                        const SizedBox(height: 8),
-                        _InfoCard(
-                          children: [
-                            _InfoRow(
-                              icon: Icons.person_outline_rounded,
-                              label: 'Username',
-                              value: _username ?? '—',
-                              onTap: _showEditUsernameSheet,
-                              trailing: const Icon(
-                                Icons.edit_outlined,
-                                size: 16,
-                                color: AppColors.textHint,
-                              ),
-                            ),
-                            const _Divider(),
-                            _InfoRow(
-                              icon: Icons.mail_outline_rounded,
-                              label: 'Email',
-                              value: _email ?? '—',
-                            ),
-                          ],
-                        ),
+                          // ── Sign Out button ───────────────────────────────
+                          _ActionButton(
+                            label: 'Sign Out',
+                            onTap: _signOut,
+                            loading: _signingOut,
+                          ),
 
-                        const SizedBox(height: 32),
+                          const SizedBox(height: 12),
 
-                        // ── Sign Out button ───────────────────────────────
-                        _ActionButton(
-                          label: 'Sign Out',
-                          onTap: _signOut,
-                          loading: _signingOut,
-                        ),
+                          // ── Delete Account button ─────────────────────────
+                          _ActionButton(
+                            label: 'Delete Account',
+                            onTap: _confirmDeleteAccount,
+                            destructive: true,
+                            loading: _deletingAccount,
+                          ),
 
-                        const SizedBox(height: 12),
-
-                        // ── Delete Account button ─────────────────────────
-                        _ActionButton(
-                          label: 'Delete Account',
-                          onTap: _confirmDeleteAccount,
-                          destructive: true,
-                          loading: _deletingAccount,
-                        ),
-
-                        const SizedBox(height: 32),
-                      ],
+                          const SizedBox(height: 32),
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-              ],
-            ),
-    );
+              ),
+            ],
+          );
   }
 }
 
@@ -709,7 +723,11 @@ class _ActionButtonState extends State<_ActionButton> {
 
   @override
   Widget build(BuildContext context) {
-    final color = widget.destructive ? AppColors.error : AppColors.charcoal;
+    // Sign out → solid black. Delete → solid dark red (no border on either).
+    const signOutColor = Color(0xFF1A1A1A);
+    const deleteColor = Color(0xFFE05C5C);
+
+    final bgColor = widget.destructive ? deleteColor : signOutColor;
     final pressed = _pressed || widget.loading;
 
     return GestureDetector(
@@ -719,37 +737,25 @@ class _ActionButtonState extends State<_ActionButton> {
         width: double.infinity,
         padding: const EdgeInsets.symmetric(vertical: 14),
         decoration: BoxDecoration(
-          color: widget.destructive
-              ? AppColors.error.withValues(alpha: pressed ? 0.14 : 0.06)
-              : (pressed
-                  ? AppColors.charcoal.withValues(alpha: 0.08)
-                  : AppColors.surface),
+          color: bgColor.withValues(alpha: pressed ? 0.80 : 1.0),
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: widget.destructive
-                ? AppColors.error.withValues(alpha: pressed ? 0.55 : 0.35)
-                : (pressed
-                    ? AppColors.charcoal.withValues(alpha: 0.4)
-                    : AppColors.border),
-            width: 0.8,
-          ),
         ),
         alignment: Alignment.center,
         child: widget.loading
-            ? SizedBox(
+            ? const SizedBox(
                 height: 16,
                 width: 16,
                 child: CircularProgressIndicator(
                   strokeWidth: 2,
-                  color: color,
+                  color: Colors.white,
                 ),
               )
             : Text(
                 widget.label,
-                style: TextStyle(
+                style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w600,
-                  color: color,
+                  color: Colors.white,
                 ),
               ),
       ),

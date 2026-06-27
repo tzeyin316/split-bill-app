@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
-import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
-import '../auth/controllers/auth_controller.dart';
-import '../group/pages/group_list_page.dart';
-import 'profile_page.dart'; // ← new import
+import '../../group/pages/group_list_page.dart';
+import '../../tax/pages/tax_page.dart';
+import '../../profile/pages/profile_page.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -16,18 +14,17 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   int _currentIndex = 0;
 
-  static const _tabs = ['Groups', 'Activity', 'Profile'];
+  static const _tabs = ['Groups', 'Tax Relief', 'Profile'];
   static const _icons = [
     Icons.group_rounded,
     Icons.receipt_long_rounded,
     Icons.person_rounded,
   ];
 
-  // ProfilePage is now a real widget; no sign-out callback needed here.
   late final List<Widget> _pages = [
     const GroupListPage(),
-    const _PlaceholderPage(label: 'Activity'),
-    const ProfilePage(), // ← replaced _ProfilePage
+    const TaxPage(),
+    const ProfilePage(),
   ];
 
   @override
@@ -95,24 +92,6 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       ),
-    );
-  }
-}
-
-// ── Placeholder (Activity tab — unchanged) ────────────────────────────────────
-
-class _PlaceholderPage extends StatelessWidget {
-  final String label;
-  const _PlaceholderPage({required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Text(label,
-          style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w500,
-              color: AppColors.textSecondary)),
     );
   }
 }

@@ -1,7 +1,6 @@
 import 'dart:math';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
-import '../../../data/local/local_database.dart';
 
 class GroupResult {
   final bool success;
@@ -58,70 +57,30 @@ class GroupController {
       final groupCode = await _uniqueCode();
       final createdAt = DateTime.now().toUtc().toIso8601String();
 
-      // SQLite Local Group Cache
-      await LocalDatabase.instance.insertGroup(
-        groupId: groupId,
-        groupName: groupName,
-        groupCode: groupCode,
-        baseCurrency: baseCurrency,
-        createdBy: createdByUserId,
-        createdAt: createdAt,
-      );
+      // Insert group into Supabase
+      await _client.from('group').insert({
+        'group_id': groupId,
+        'group_name': groupName,
+        'group_code': groupCode,
+        'base_currency': baseCurrency,
+        'created_by': createdByUserId.isEmpty ? null : createdByUserId,
+        'created_at': createdAt,
+      });
 
-      // SQLite — Member List Allocation
+      // Insert all members into Supabase
       final memberIds = <String>[];
       for (var i = 0; i < memberNames.length; i++) {
         final memberId = _uuid.v4();
         memberIds.add(memberId);
-
         final linkedUserId =
             (i == 0 && createdByUserId.isNotEmpty) ? createdByUserId : null;
-
-        await LocalDatabase.instance.insertMember(
-          memberId: memberId,
-          groupId: groupId,
-          displayName: memberNames[i],
-          userId: linkedUserId,
-        );
-      }
-
-      // Remote Sync — Cloud Table Insert
-      try {
-        final groupPayload = {
+        await _client.from('member').insert({
+          'member_id': memberId,
+          'user_id': linkedUserId,
           'group_id': groupId,
-          'group_name': groupName,
-          'group_code': groupCode,
-          'base_currency': baseCurrency,
-          'created_by': createdByUserId.isEmpty ? null : createdByUserId,
-          'created_at': createdAt,
-        };
-        print('[Supabase] inserting group: $groupPayload');
-        await _client.from('group').insert(groupPayload);
-        await LocalDatabase.instance.markGroupSynced(groupId);
-        print('[Supabase] group insert SUCCESS');
-      } catch (e) {
-        print('[Supabase] group insert FAILED: $e');
-      }
-
-      // Remote Sync — Bulk Member Insertion
-      for (var i = 0; i < memberNames.length; i++) {
-        final linkedUserId =
-            (i == 0 && createdByUserId.isNotEmpty) ? createdByUserId : null;
-        try {
-          final memberPayload = {
-            'member_id': memberIds[i],
-            'user_id': linkedUserId,
-            'group_id': groupId,
-            'display_name': memberNames[i],
-            'status': 'active',
-          };
-          print('[Supabase] inserting member[$i]: $memberPayload');
-          await _client.from('member').insert(memberPayload);
-          await LocalDatabase.instance.markMemberSynced(memberIds[i]);
-          print('[Supabase] member[$i] insert SUCCESS');
-        } catch (e) {
-          print('[Supabase] member[$i] insert FAILED: $e');
-        }
+          'display_name': memberNames[i],
+          'status': 'active',
+        });
       }
 
       return GroupResult.ok({'group_id': groupId, 'group_code': groupCode});
@@ -166,8 +125,6 @@ class GroupController {
         'all_members': members,
       });
     } catch (e) {
-      print('[Supabase] lookupGroupCode FAILED: $e');
-
       final msg = e.toString().toLowerCase();
       if (msg.contains('network') ||
           msg.contains('socket') ||
@@ -189,37 +146,12 @@ class GroupController {
     required List<dynamic> allMembers,
   }) async {
     try {
-      print('[Supabase] claimMemberSlot: memberId=$memberId userId=$userId');
       await _client
           .from('member')
           .update({'user_id': userId}).eq('member_id', memberId);
-      print('[Supabase] claimMemberSlot UPDATE SUCCESS');
-
-      await LocalDatabase.instance.insertGroupSynced(
-        groupId: groupData['group_id'] as String,
-        groupName: groupData['group_name'] as String,
-        groupCode: groupData['group_code'] as String,
-        baseCurrency: groupData['base_currency'] as String,
-        createdBy: groupData['created_by'] as String?,
-        createdAt: groupData['created_at'] as String,
-      );
-
-      for (final m in allMembers) {
-        final mId = m['member_id'] as String;
-        final claimedUserId =
-            mId == memberId ? userId : (m['user_id'] as String?);
-        await LocalDatabase.instance.insertMemberSynced(
-          memberId: mId,
-          groupId: groupId,
-          displayName: m['display_name'] as String? ?? '',
-          userId: claimedUserId,
-        );
-      }
 
       return const GroupResult.ok();
     } catch (e) {
-      print('[Supabase] claimMemberSlot FAILED: $e');
-
       final msg = e.toString().toLowerCase();
       if (msg.contains('network') ||
           msg.contains('socket') ||
@@ -239,7 +171,8 @@ class GroupController {
     try {
       final rows = await _client
           .from('member')
-          .select('group:group_id(group_id, group_name, group_code, base_currency, created_at)')
+          .select(
+              'group:group_id(group_id, group_name, group_code, base_currency, created_at)')
           .eq('user_id', userId)
           .eq('status', 'active');
 
@@ -250,7 +183,6 @@ class GroupController {
         ..sort((a, b) => (b['created_at'] as String)
             .compareTo(a['created_at'] as String));
     } catch (e) {
-      print('[Supabase] loadMyGroups FAILED: $e');
       return [];
     }
   }

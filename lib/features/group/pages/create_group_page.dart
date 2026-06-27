@@ -1,39 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../data/local/local_database.dart';
+import '../../../core/utils/expense_utils.dart';
 import '../controllers/group_controller.dart';
-
-const _kCurrencies = [
-  ('Malaysian Ringgit', 'MYR'),
-  ('US Dollar', 'USD'),
-  ('Euro', 'EUR'),
-  ('British Pound', 'GBP'),
-  ('Singapore Dollar', 'SGD'),
-  ('Swiss Franc', 'CHF'),
-  ('Canadian Dollar', 'CAD'),
-  ('Australian Dollar', 'AUD'),
-  ('Brunei Dollar', 'BND'),
-  ('Chinese Yuan', 'CNY'),
-  ('Japanese Yen', 'JPY'),
-  ('South Korean Won', 'KRW'),
-  ('Thai Baht', 'THB'),
-  ('Indonesian Rupiah', 'IDR'),
-  ('Vietnamese Dong', 'VND'),
-  ('Hong Kong Dollar', 'HKD'),
-  ('New Taiwan Dollar', 'TWD'),
-  ('Indian Rupee', 'INR'),
-  ('Philippine Peso', 'PHP'),
-  ('Pakistani Rupee', 'PKR'),
-  ('Saudi Riyal', 'SAR'),
-  ('Nepalese Rupee', 'NPR'),
-  ('UAE Dirham', 'AED'),
-  ('Myanmar Kyat', 'MMK'),
-  ('Cambodian Riel', 'KHR'),
-  ('Egyptian Pound', 'EGP'),
-  ('New Zealand Dollar', 'NZD'),
-  ('Special Drawing Rights', 'SDR'),
-];
 
 class CreateGroupPage extends StatefulWidget {
   const CreateGroupPage({super.key});
@@ -58,19 +27,30 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
   }
 
   Future<void> _setupInitialCurrentUser() async {
-    final userId = Supabase.instance.client.auth.currentUser?.id ?? '';
+    final client = Supabase.instance.client;
+    final userId = client.auth.currentUser?.id ?? '';
     String initialName = 'Me';
 
     if (userId.isNotEmpty) {
-      final profile = await LocalDatabase.instance.getProfile(userId);
-      if (profile != null && profile['username'] != null) {
-        initialName = profile['username'] as String;
+      try {
+        final row = await client
+            .from('profile')
+            .select('username')
+            .eq('user_id', userId)
+            .maybeSingle();
+        if (row != null && row['username'] != null) {
+          initialName = row['username'] as String;
+        }
+      } catch (_) {
+        // Fall back to 'Me' if the profile fetch fails
       }
     }
 
-    setState(() {
-      _memberCtrls.add(TextEditingController(text: initialName));
-    });
+    if (mounted) {
+      setState(() {
+        _memberCtrls.add(TextEditingController(text: initialName));
+      });
+    }
   }
 
   @override
@@ -355,7 +335,7 @@ class _CurrencyDropdown extends StatelessWidget {
               fontWeight: FontWeight.w500,
               color: AppColors.textPrimary),
           dropdownColor: AppColors.surface,
-          items: _kCurrencies.map((c) {
+          items: kGroupCurrencies.map((c) {
             return DropdownMenuItem<String>(
               value: c.$2,
               child: Text('${c.$1} (${c.$2})'),

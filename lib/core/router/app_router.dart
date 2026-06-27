@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../constants/app_constants.dart';
-import '../../../features/auth/pages/auth_pages.dart';
-import '../../../features/home/home_page.dart';
+import '../../features/auth/pages/auth_page.dart';
+import '../../features/home/pages/home_page.dart';
 import '../../data/local/session_manager.dart';
 
 class AppRouter {

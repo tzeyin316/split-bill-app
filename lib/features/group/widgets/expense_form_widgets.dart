@@ -5,7 +5,9 @@
 // opened from GroupActivityTab (group_activity_tab.dart).
 //
 // ── What lives here ──────────────────────────────────────────────────────────
-//   Constants   : _kCategories, _kCurrencies, _kMonths
+//   Constants   : kExpenseSplitMethods, kExpenseSplitMethodLabels, kNoneTaxCode
+//                 (kExpenseCategories, kGroupCurrencies,
+//                  kTaxReliefEntries, kSelectableTaxRelief → expense_utils.dart)
 //   Layout atoms: ExpenseFieldLabel, ExpensePad, ExpenseTile,
 //                 ExpenseSectionDivider, ExpenseSectionHeader,
 //                 ExpenseColHeader, ExpenseTotalLine, ExpenseErrorBanner
@@ -23,130 +25,25 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/expense_utils.dart';
 
-// ── Constants ─────────────────────────────────────────────────────────────────
+// Re-export everything from expense_utils so existing callers don't break.
+export '../../../core/utils/expense_utils.dart'
+    show
+        expenseRound2,
+        kExpenseMonths,
+        kExpenseCategories,
+        kGroupCurrencies,
+        TaxReliefEntry,
+        kTaxReliefEntries,
+        kSelectableTaxRelief;
 
-const kExpenseCategories = [
-  'Food & Beverages',
-  'Transport & Petrol',
-  'Shopping',
-  'Entertainment',
-  'Groceries',
-  'Utilities',
-  'Medical & Health',
-  'Travel',
-  'Others',
-];
+// ── Constants (local only) ────────────────────────────────────────────────────
 
 const kExpenseSplitMethods = ['equal', 'amount', 'item'];
 const kExpenseSplitMethodLabels = ['Equally', 'By Amount', 'By Item'];
 
-const kExpenseCurrencies = [
-  'MYR',
-  'USD',
-  'EUR',
-  'GBP',
-  'SGD',
-  'CHF',
-  'CAD',
-  'AUD',
-  'BND',
-  'CNY',
-  'JPY',
-  'KRW',
-  'THB',
-  'IDR',
-  'VND',
-  'HKD',
-  'TWD',
-  'INR',
-  'PHP',
-  'PKR',
-  'SAR',
-  'NPR',
-  'AED',
-  'MMK',
-  'KHR',
-  'EGP',
-  'NZD',
-  'SDR',
-];
-
-const kExpenseMonths = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
 const String kNoneTaxCode = '__none__';
-
-double expenseRound2(double value) => double.parse(value.toStringAsFixed(2));
-
-// ── Tax Relief ─────────────────────────────────────────────────────────────────
-
-class TaxReliefEntry {
-  final String label;
-  final String code;
-  final bool isHeader;
-  const TaxReliefEntry(this.label, this.code, {this.isHeader = false});
-}
-
-const kTaxReliefEntries = <TaxReliefEntry>[
-  TaxReliefEntry('1 – Individual & dependent relatives', '1'),
-  TaxReliefEntry('2 – Parents & grandparents', '2', isHeader: true),
-  TaxReliefEntry('  2.1 – Medical / Carer', '2.1'),
-  TaxReliefEntry('  2.2 – Medical Exam', '2.2'),
-  TaxReliefEntry('3 – Basic supporting equipment for disabled', '3'),
-  TaxReliefEntry('4 – Disabled individual', '4'),
-  TaxReliefEntry('5 – Education fees (Self)', '5', isHeader: true),
-  TaxReliefEntry('  5.1 – Technical/vocational/law/accounting/science', '5.1'),
-  TaxReliefEntry('  5.2 – Masters / PhD', '5.2'),
-  TaxReliefEntry('  5.3 – Upskilling', '5.3'),
-  TaxReliefEntry('6 – Medical expenses', '6', isHeader: true),
-  TaxReliefEntry('  6.1 – Serious diseases (Self/Spouse/Child)', '6.1'),
-  TaxReliefEntry('  6.2 – Fertility treatment (Self/Spouse)', '6.2'),
-  TaxReliefEntry('  6.3 – Vaccination (Self/Spouse/Child)', '6.3'),
-  TaxReliefEntry('  6.4 – Dental examination and treatment', '6.4'),
-  TaxReliefEntry('7 – Restricted Medical', '7', isHeader: true),
-  TaxReliefEntry('  7.1 – Exam', '7.1'),
-  TaxReliefEntry('  7.2 – COVID', '7.2'),
-  TaxReliefEntry('  7.3 – Mental Health', '7.3'),
-  TaxReliefEntry('  7.4 – Equipment', '7.4'),
-  TaxReliefEntry('  7.5 – Tests', '7.5'),
-  TaxReliefEntry('8 – Child < 18 disability', '8', isHeader: true),
-  TaxReliefEntry('  8.1 – Diagnosis', '8.1'),
-  TaxReliefEntry('  8.2 – Early intervention', '8.2'),
-  TaxReliefEntry('9 – Lifestyle (Books/Computer/Smartphone/Internet)', '9'),
-  TaxReliefEntry('10 – Lifestyle (Sports/Gym/Competition)', '10'),
-  TaxReliefEntry('11 – Breastfeeding equipment', '11'),
-  TaxReliefEntry('12 – Child care fees (Registered, child ≤ 6)', '12'),
-  TaxReliefEntry('13 – Net deposit in SSPN', '13'),
-  TaxReliefEntry('14 – Husband / Wife / Alimony', '14'),
-  TaxReliefEntry('15 – Disabled husband / wife', '15'),
-  TaxReliefEntry('16a – Unmarried child (< 18)', '16a'),
-  TaxReliefEntry('16b – Unmarried child (18+ in Education)', '16b'),
-  TaxReliefEntry('16c – Disabled child', '16c'),
-  TaxReliefEntry('17 – Life insurance & EPF', '17', isHeader: true),
-  TaxReliefEntry('  17.1 – Mandatory/Voluntary EPF', '17.1'),
-  TaxReliefEntry('  17.2 – Life Insurance / Takaful', '17.2'),
-  TaxReliefEntry('18 – PRS / Deferred Annuity', '18'),
-  TaxReliefEntry('19 – Education and medical insurance', '19'),
-  TaxReliefEntry('20 – SOCSO / PERKESO', '20'),
-  TaxReliefEntry('21 – EV charging / Food waste machine', '21'),
-  TaxReliefEntry('22 – Housing loan interest', '22'),
-];
-
-final kSelectableTaxRelief =
-    kTaxReliefEntries.where((e) => !e.isHeader).toList();
 
 // ── Data Models ───────────────────────────────────────────────────────────────
 
@@ -1662,10 +1559,7 @@ class TaxReliefPickerField extends StatelessWidget {
   String _labelFor(String? code) {
     if (code == null) return 'None / Not Applicable';
     try {
-      return kSelectableTaxRelief
-          .firstWhere((e) => e.code == code)
-          .label
-          .trim();
+      return kSelectableTaxRelief.firstWhere((e) => e.code == code).numbered;
     } catch (_) {
       return code;
     }
@@ -1750,7 +1644,9 @@ class _TaxReliefPickerSheetState extends State<TaxReliefPickerSheet> {
     final isSearching = query.isNotEmpty;
     final matchedLeaves = isSearching
         ? kSelectableTaxRelief
-            .where((e) => e.label.toLowerCase().contains(query))
+            .where((e) =>
+                e.label.toLowerCase().contains(query) ||
+                e.numbered.toLowerCase().contains(query))
             .toList()
         : const <TaxReliefEntry>[];
 
@@ -1840,7 +1736,7 @@ class _TaxReliefPickerSheetState extends State<TaxReliefPickerSheet> {
                     ),
                   if (isSearching)
                     ...matchedLeaves.map((e) => _TaxPickerTile(
-                          label: e.label.trim(),
+                          label: e.numbered,
                           selected: widget.selectedCode == e.code,
                           onTap: () => Navigator.pop(context, e.code),
                         ))
@@ -1850,7 +1746,7 @@ class _TaxReliefPickerSheetState extends State<TaxReliefPickerSheet> {
                         return Padding(
                           padding: const EdgeInsets.fromLTRB(10, 16, 10, 6),
                           child: Text(
-                            e.label.trim(),
+                            e.label,
                             style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
@@ -1861,7 +1757,7 @@ class _TaxReliefPickerSheetState extends State<TaxReliefPickerSheet> {
                         );
                       }
                       return _TaxPickerTile(
-                        label: e.label.trim(),
+                        label: e.numbered,
                         selected: widget.selectedCode == e.code,
                         onTap: () => Navigator.pop(context, e.code),
                       );

@@ -3,8 +3,9 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/theme/app_theme.dart';
-import 'expense_form_widgets.dart' show kExpenseMonths, expenseRound2;
-import 'payment_form_template.dart' show PaymentEditSeed, PaymentFormTemplate;
+import '../../../core/utils/expense_utils.dart';
+import '../widgets/payment_form_widgets.dart'
+    show PaymentEditSeed, PaymentFormTemplate;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GroupHomeTab
@@ -852,7 +853,7 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // ── Grey drag-handle strip, white pill ─────────────────
+            // ── drag-handle strip, pill ─────────────────
             Container(
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 14),
@@ -865,7 +866,7 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
                   width: 36,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: AppColors.charcoalLight,
+                    color: AppColors.textHint,
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
@@ -998,13 +999,6 @@ class _OutlineButton extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.primary,
           borderRadius: BorderRadius.circular(12),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.primary.withValues(alpha: 0.30),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
-            ),
-          ],
         ),
         alignment: Alignment.center,
         child: Row(
@@ -1047,15 +1041,6 @@ class _SolidButton extends StatelessWidget {
               ? AppColors.charcoal.withValues(alpha: 0.4)
               : AppColors.charcoal,
           borderRadius: BorderRadius.circular(12),
-          boxShadow: onPressed == null
-              ? []
-              : [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.18),
-                    blurRadius: 8,
-                    offset: const Offset(0, 3),
-                  ),
-                ],
         ),
         alignment: Alignment.center,
         child: loading

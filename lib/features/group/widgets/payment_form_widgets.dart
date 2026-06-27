@@ -1,53 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/theme/app_theme.dart';
-
-// Currency list sourced from local_database.dart
-const kPaymentCurrencies = [
-  'MYR',
-  'USD',
-  'EUR',
-  'GBP',
-  'SGD',
-  'CHF',
-  'CAD',
-  'AUD',
-  'BND',
-  'CNY',
-  'JPY',
-  'KRW',
-  'THB',
-  'IDR',
-  'VND',
-  'HKD',
-  'TWD',
-  'INR',
-  'PHP',
-  'PKR',
-  'SAR',
-  'NPR',
-  'AED',
-  'MMK',
-  'KHR',
-  'EGP',
-  'NZD',
-  'SDR',
-];
-
-const kPaymentMonths = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
+import '../../../core/utils/expense_utils.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Seed data for pre-filling the form in edit mode
@@ -225,7 +179,7 @@ class PaymentFormTemplate extends StatelessWidget {
                             Text(
                               date == null
                                   ? 'Select a date'
-                                  : '${date!.day.toString().padLeft(2, '0')} ${kPaymentMonths[date!.month - 1]} ${date!.year}',
+                                  : '${date!.day.toString().padLeft(2, '0')} ${kExpenseMonths[date!.month - 1]} ${date!.year}',
                               style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w500,
@@ -384,7 +338,8 @@ class PaymentFormTemplate extends StatelessWidget {
                                   style: TextStyle(
                                       fontSize: 13, color: AppColors.textHint),
                                 ),
-                                items: kPaymentCurrencies
+                                items: kGroupCurrencies
+                                    .map((c) => c.$2)
                                     .map((c) => DropdownMenuItem<String>(
                                           value: c,
                                           child: Text(c),
