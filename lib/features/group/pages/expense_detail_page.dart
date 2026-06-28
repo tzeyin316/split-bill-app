@@ -41,6 +41,8 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
   final _client = Supabase.instance.client;
 
   bool _loadingDetail = true;
+  // Mutable copy of the expense header — updated after each edit
+  late ExpenseDetailArgs _item;
   List<Map<String, dynamic>> _items = [];
   List<Map<String, dynamic>> _taxes = [];
   List<Map<String, dynamic>> _splits = [];
@@ -52,11 +54,19 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
   @override
   void initState() {
     super.initState();
+    _item = widget.item;
     _loadDetail();
   }
 
   Future<void> _loadDetail() async {
     try {
+      final expenseRow = await _client
+          .from('expense')
+          .select(
+              'expense_id, date, description, category, total_amount, converted_amount, currency, paid_by, split_method, exchange_rate, income_tax_category, income_tax_member_id, discount, rounding')
+          .eq('expense_id', widget.item.id)
+          .maybeSingle();
+
       final listResults = await Future.wait<List<dynamic>>([
         _client
             .from('item')
@@ -97,6 +107,31 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
 
       if (mounted) {
         setState(() {
+          // Update header fields from fresh DB row
+          if (expenseRow != null) {
+            final e = expenseRow as Map<String, dynamic>;
+            final paidById = e['paid_by'] as String? ?? _item.paidById;
+            _item = ExpenseDetailArgs(
+              id: _item.id,
+              date: DateTime.tryParse(e['date'] as String? ?? '') ?? _item.date,
+              description: e['description'] as String? ?? _item.description,
+              category: e['category'] as String? ?? _item.category,
+              amount: ((e['converted_amount'] ?? e['total_amount']) as num)
+                  .toDouble(),
+              currency: _item.currency,
+              paidBy: widget.memberMap[paidById] ?? _item.paidBy,
+              paidById: paidById,
+              rawCurrency: e['currency'] as String? ?? _item.rawCurrency,
+              rawAmount: (e['total_amount'] as num).toDouble(),
+              splitMethod: e['split_method'] as String? ?? _item.splitMethod,
+              exchangeRate: (e['exchange_rate'] as num?)?.toDouble() ??
+                  _item.exchangeRate,
+              incomeTaxCategory: e['income_tax_category'] as String?,
+              incomeTaxMemberId: e['income_tax_member_id'] as String?,
+              discount: (e['discount'] as num?)?.toDouble() ?? 0.0,
+              rounding: (e['rounding'] as num?)?.toDouble() ?? 0.0,
+            );
+          }
           _items = fetchedItems;
           _taxes = List<Map<String, dynamic>>.from(listResults[1]);
           _splits = List<Map<String, dynamic>>.from(listResults[2]);
@@ -116,7 +151,7 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
   // ── Edit ────────────────────────────────────────────────────────────────────
 
   void _openEdit() {
-    final item = widget.item;
+    final item = _item;
 
     // Build a per-member item-assignment map:
     // member_id → { item_id → assignedQty }
@@ -349,7 +384,7 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final item = widget.item;
+    final item = _item;
     final showConverted =
         item.rawCurrency != item.currency && item.rawAmount != item.amount;
 

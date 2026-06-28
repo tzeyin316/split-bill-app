@@ -31,6 +31,7 @@ class GroupHomeTab extends StatefulWidget {
   final String groupName;
   final String baseCurrency;
   final double bottomPadding;
+  final VoidCallback? onDataChanged;
 
   const GroupHomeTab({
     super.key,
@@ -38,6 +39,7 @@ class GroupHomeTab extends StatefulWidget {
     required this.groupName,
     required this.baseCurrency,
     required this.bottomPadding,
+    this.onDataChanged,
   });
 
   @override
@@ -290,6 +292,8 @@ class GroupHomeTabState extends State<GroupHomeTab> {
       });
       if (mounted) {
         Navigator.pop(context);
+        // Notify other tabs immediately so they refresh in parallel
+        widget.onDataChanged?.call();
         await _load();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Payment recorded')),
@@ -309,6 +313,7 @@ class GroupHomeTabState extends State<GroupHomeTab> {
   Widget build(BuildContext context) {
     return RefreshIndicator(
       color: AppColors.primary,
+      backgroundColor: AppColors.surface,
       onRefresh: _load,
       child: CustomScrollView(
         slivers: [
@@ -669,7 +674,7 @@ class _DebtTile extends StatelessWidget {
     final iAmCreditor = debt.creditorId == myMemberId;
     final accent = iAmCreditor
         ? AppColors.success
-        : (iAmDebtor ? AppColors.error : AppColors.charcoal);
+        : (iAmDebtor ? AppColors.error : AppColors.primary);
 
     return GestureDetector(
       onTap: onTap,

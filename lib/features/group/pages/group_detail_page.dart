@@ -34,8 +34,10 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
     Icons.bar_chart_rounded,
   ];
 
-  // Key lets us call refresh from outside the tab widget
+  // Keys let us call refresh from outside the tab widgets
+  final _homeKey = GlobalKey<GroupHomeTabState>();
   final _activityKey = GlobalKey<GroupActivityTabState>();
+  final _analysisKey = GlobalKey<GroupAnalysisTabState>();
   final _menuKey = GlobalKey();
 
   // ── More options popup ─────────────────────────────────────────────────────
@@ -197,7 +199,11 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                 groupId: widget.groupId,
                 baseCurrency: widget.baseCurrency,
                 entryType: type,
-                onSaved: () => _activityKey.currentState?.reload(),
+                onSaved: () {
+                  _homeKey.currentState?.reload();
+                  _activityKey.currentState?.reload();
+                  _analysisKey.currentState?.reload();
+                },
               ),
             ),
           );
@@ -251,10 +257,15 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
               index: _tabIndex,
               children: [
                 GroupHomeTab(
+                  key: _homeKey,
                   groupId: widget.groupId,
                   groupName: widget.groupName,
                   baseCurrency: widget.baseCurrency,
                   bottomPadding: 96,
+                  onDataChanged: () {
+                    _activityKey.currentState?.reload();
+                    _analysisKey.currentState?.reload();
+                  },
                 ),
                 GroupActivityTab(
                   key: _activityKey,
@@ -263,8 +274,13 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                   baseCurrency: widget.baseCurrency,
                   bottomPadding: 96,
                   onAdd: _showAddSheet,
+                  onDataChanged: () {
+                    _homeKey.currentState?.reload();
+                    _analysisKey.currentState?.reload();
+                  },
                 ),
                 GroupAnalysisTab(
+                  key: _analysisKey,
                   groupId: widget.groupId,
                   baseCurrency: widget.baseCurrency,
                   bottomPadding: 96,

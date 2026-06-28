@@ -21,10 +21,11 @@ class GroupAnalysisTab extends StatefulWidget {
   });
 
   @override
-  State<GroupAnalysisTab> createState() => _GroupAnalysisTabState();
+  State<GroupAnalysisTab> createState() => GroupAnalysisTabState();
 }
 
-class _GroupAnalysisTabState extends State<GroupAnalysisTab>
+// Public state so GroupDetailPage can call reload() via GlobalKey
+class GroupAnalysisTabState extends State<GroupAnalysisTab>
     with AutomaticKeepAliveClientMixin {
   late final AnalysisController _ctrl;
 
@@ -44,6 +45,10 @@ class _GroupAnalysisTabState extends State<GroupAnalysisTab>
     super.dispose();
   }
 
+  /// Called by GroupDetailPage whenever data may have changed
+  /// (expense added, edited, deleted, or user switches to this tab).
+  void reload() => _ctrl.init(widget.groupId);
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -51,7 +56,6 @@ class _GroupAnalysisTabState extends State<GroupAnalysisTab>
       value: _ctrl,
       child: SafeArea(
         child: SingleChildScrollView(
-          // Tighter top/bottom padding
           padding: EdgeInsets.fromLTRB(16, 10, 16, widget.bottomPadding + 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -67,20 +71,30 @@ class _GroupAnalysisTabState extends State<GroupAnalysisTab>
                       onRetry: () => ctrl.init(widget.groupId),
                     );
                   }
+
+                  // Empty state — no card, just icon + message
+                  if (ctrl.grandTotal == 0) {
+                    return const _EmptyState();
+                  }
+
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // Pie chart — tighter top gap
-                      pie_chart.AnalysisPieChart(
-                          baseCurrency: widget.baseCurrency),
-
-                      const SizedBox(height: 4),
-
-                      // Total spend
-                      _TotalCard(
-                        baseCurrency: widget.baseCurrency,
-                        grand: ctrl.grandTotal,
-                        myShareOnly: ctrl.filter.myShareOnly,
+                      // Pie chart — white card background
+                      Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.04),
+                              blurRadius: 6,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
+                        ),
+                        child: pie_chart.AnalysisPieChart(
+                            baseCurrency: widget.baseCurrency),
                       ),
 
                       const SizedBox(height: 8),
@@ -100,60 +114,35 @@ class _GroupAnalysisTabState extends State<GroupAnalysisTab>
   }
 }
 
-// ── Total spend card ──────────────────────────────────────────────────────────
+// ── Empty state ───────────────────────────────────────────────────────────────
 
-class _TotalCard extends StatelessWidget {
-  final String baseCurrency;
-  final double grand;
-  final bool myShareOnly;
-
-  const _TotalCard({
-    required this.baseCurrency,
-    required this.grand,
-    required this.myShareOnly,
-  });
-
-  String _fmt(double v) {
-    final s = v.toStringAsFixed(2);
-    final parts = s.split('.');
-    final intPart =
-        parts[0].replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (m) => ',');
-    return '$intPart.${parts[1]}';
-  }
+class _EmptyState extends StatelessWidget {
+  const _EmptyState();
 
   @override
   Widget build(BuildContext context) {
-    if (grand == 0) return const SizedBox.shrink();
-
-    // Light orange tint background, orange border, no shadow
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFF3E8),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.primaryLight, width: 1.2),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(
-            myShareOnly ? 'My total spend' : 'Total spend',
-            style: const TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: AppColors.primaryDark,
+    return SizedBox(
+      height: 260,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.bar_chart_rounded,
+              size: 52,
+              color: AppColors.textSecondary.withOpacity(0.35),
             ),
-          ),
-          Text(
-            '$baseCurrency ${_fmt(grand)}',
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: AppColors.primaryDark,
+            const SizedBox(height: 12),
+            const Text(
+              'No expenses for this period',
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w400,
+                color: AppColors.textSecondary,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

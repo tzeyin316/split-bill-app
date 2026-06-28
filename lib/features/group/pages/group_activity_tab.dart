@@ -26,6 +26,7 @@ class GroupActivityTab extends StatefulWidget {
   final String baseCurrency;
   final double bottomPadding;
   final VoidCallback? onAdd;
+  final VoidCallback? onDataChanged;
 
   const GroupActivityTab({
     super.key,
@@ -34,6 +35,7 @@ class GroupActivityTab extends StatefulWidget {
     required this.baseCurrency,
     required this.bottomPadding,
     this.onAdd,
+    this.onDataChanged,
   });
 
   @override
@@ -201,6 +203,11 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       rounding: item.rounding,
     );
 
+    // Track whether any mutation happened while inside the detail page.
+    // onUpdated/onDeleted fire immediately (so home+analysis refresh in bg),
+    // but we defer reloading the activity list until the user is back here.
+    bool _changed = false;
+
     final result = await Navigator.push<dynamic>(
       context,
       MaterialPageRoute(
@@ -209,30 +216,41 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           groupId: widget.groupId,
           baseCurrency: widget.baseCurrency,
           memberMap: _memberMap,
-          onUpdated: _load,
-          onDeleted: _load,
+          onUpdated: () {
+            _changed = true;
+            widget.onDataChanged?.call(); // refresh home + analysis in bg
+          },
+          onDeleted: () {
+            _changed = true;
+            widget.onDataChanged?.call();
+          },
         ),
       ),
     );
 
+    // User is back — now reload activity list if anything changed
+    if (_changed && mounted) await _load();
+
     // If the detail page returned an ExpenseEditRequest, push the edit page.
     if (result is ExpenseEditRequest && mounted) {
-      Navigator.push(
+      await Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => AddExpensePage(
             groupId: widget.groupId,
             baseCurrency: widget.baseCurrency,
             entryType: 'manual',
-            onSaved: _load,
+            onSaved: () => widget.onDataChanged?.call(),
             editSeed: (result as ExpenseEditRequest).seed,
           ),
         ),
       );
+      // Reload activity after returning from edit page too
+      if (mounted) await _load();
     }
   }
 
-  void _openPaymentDetail(_FeedItem item) {
+  Future<void> _openPaymentDetail(_FeedItem item) async {
     final args = PaymentDetailArgs(
       id: item.id,
       fromMemberId: item.fromId,
@@ -245,7 +263,9 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       date: item.date,
     );
 
-    Navigator.push(
+    bool _changed = false;
+
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => PaymentDetailPage(
@@ -253,11 +273,18 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           groupId: widget.groupId,
           baseCurrency: widget.baseCurrency,
           memberMap: _memberMap,
-          onUpdated: _load,
-          onDeleted: _load,
+          onUpdated: () {
+            _changed = true;
+            widget.onDataChanged?.call();
+          },
+          onDeleted: () {
+            _changed = true;
+            widget.onDataChanged?.call();
+          },
         ),
       ),
     );
+    if (_changed && mounted) await _load();
   }
 
   @override
@@ -266,6 +293,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       children: [
         RefreshIndicator(
           color: AppColors.primary,
+          backgroundColor: AppColors.surface,
           onRefresh: _load,
           child: CustomScrollView(
             slivers: [

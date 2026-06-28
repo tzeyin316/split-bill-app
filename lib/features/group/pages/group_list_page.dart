@@ -90,6 +90,7 @@ class _GroupListPageState extends State<GroupListPage> {
                         ? _EmptyState(onAddTap: _showAddGroupSheet)
                         : RefreshIndicator(
                             color: AppColors.primary,
+                            backgroundColor: AppColors.surface,
                             onRefresh: _loadGroups,
                             child: ListView.separated(
                               padding:
