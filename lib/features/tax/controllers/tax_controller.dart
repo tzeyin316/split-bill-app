@@ -1,55 +1,198 @@
+// tax_controller.dart
+
+import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
-import '../../../data/repositories/currency_repository.dart';
-import '../../../models/currency_model.dart';
+import 'package:http/http.dart' as http;
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/utils/expense_utils.dart';
+import '../../../data/repositories/tax_repository.dart';
+import '../../../models/tax_relief_model.dart';
 
 class TaxController {
   TaxController._();
   static final TaxController instance = TaxController._();
 
-  final _currencyRepo = CurrencyRepository.instance;
+  final _repo = TaxRepository.instance;
 
-  // ── Exposed state ─────────────────────────────────────────────────────────
+  static const _bucket = 'receipts'; // adjust to your bucket name
 
-  final ValueNotifier<CurrencyModel?> rate = ValueNotifier(null);
+  // ── State ─────────────────────────────────────────────────────────────────
+
+  final ValueNotifier<List<TaxGroupSummary>> groups = ValueNotifier([]);
   final ValueNotifier<bool> loading = ValueNotifier(false);
+  final ValueNotifier<bool> imagesLoading = ValueNotifier(false);
   final ValueNotifier<String?> error = ValueNotifier(null);
+  final ValueNotifier<List<int>> availableYears =
+      ValueNotifier([DateTime.now().year]);
+  final ValueNotifier<int> selectedYear =
+      ValueNotifier(DateTime.now().year - 1);
 
-  // ── Fetch rate ────────────────────────────────────────────────────────────
+  /// expenseId → raw image bytes. Populated in background after cards render.
+  /// Used by both the receipt viewer (Image.memory) and PDF generator.
+  final Map<String, Uint8List> imageCache = {};
 
-  Future<void> fetchRate({
-    required String currencyCode,
-    required String baseCurrency,
-    required DateTime date,
-  }) async {
+  // ── Load ──────────────────────────────────────────────────────────────────
+
+  Future<void> load() async {
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId == null) {
+      error.value = 'Not logged in.';
+      return;
+    }
+
     loading.value = true;
     error.value = null;
+    groups.value = [];
+    imageCache.clear();
+
     try {
-      rate.value = await _currencyRepo.fetchRate(
-        currencyCode: currencyCode,
-        baseCurrency: baseCurrency,
-        date: date,
-      );
+      // Fetch available years once
+      if (availableYears.value.length == 1) {
+        final years = await _repo.fetchAvailableYears(userId: userId);
+        availableYears.value = years;
+        selectedYear.value = years.last;
+      }
+
+      final results = await Future.wait([
+        _repo.fetchRawTotals(userId: userId, year: selectedYear.value),
+        _repo.fetchExpenseRows(userId: userId, year: selectedYear.value),
+      ]);
+
+      final rawTotals = results[0] as Map<String, double>;
+      final expenseRows = results[1] as List<TaxExpenseRow>;
+      final claimable = applyReliefCaps(rawTotals);
+
+      groups.value = _buildGroups(claimable, expenseRows);
     } catch (e) {
       error.value = e.toString();
-      debugPrint('[TaxController] fetchRate error: $e');
+      debugPrint('[TaxController] load error: $e');
     } finally {
       loading.value = false;
     }
+
+    // Pre-fetch receipt images in background — non-blocking
+    _prefetchImages();
   }
 
-  // ── Calculate ─────────────────────────────────────────────────────────────
+  // ── Image pre-fetch ────────────────────────────────────────────────────────
 
-  /// Returns the tax-relief-eligible amount in [baseCurrency] for a given
-  /// [amount] in [currency], using the loaded [rate].
-  /// Returns null if no rate is loaded.
-  double? calculateRelief({
-    required double amount,
-    required String currency,
-    required String baseCurrency,
-  }) {
-    if (currency == baseCurrency) return amount;
-    final r = rate.value;
-    if (r == null) return null;
-    return double.parse((amount * r.rate).toStringAsFixed(2));
+  Future<void> _prefetchImages() async {
+    // Collect all expenses that have a receipt path
+    final allExpenses = groups.value
+        .expand((g) => g.expenses)
+        .where((e) => e.hasReceipt)
+        .toList();
+
+    if (allExpenses.isEmpty) return;
+
+    imagesLoading.value = true;
+
+    await Future.wait(
+      allExpenses.map((e) => _fetchImage(e)),
+      eagerError: false,
+    );
+
+    imagesLoading.value = false;
   }
+
+  Future<void> _fetchImage(TaxExpenseRow e) async {
+    try {
+      final signedUrl = await Supabase.instance.client.storage
+          .from(_bucket)
+          .createSignedUrl(e.receiptPath!, 60 * 60); // 1 hour
+
+      final response = await http.get(Uri.parse(signedUrl));
+      if (response.statusCode == 200) {
+        imageCache[e.expenseId] = response.bodyBytes;
+        // Notify listeners so receipt icons update
+        imagesLoading.notifyListeners();
+      }
+    } catch (err) {
+      debugPrint('[TaxController] image fetch failed for ${e.expenseId}: $err');
+      // Silently skip — viewer will fall back to on-demand signed URL
+    }
+  }
+
+  /// Called by viewer when an image wasn't cached (e.g. user tapped before
+  /// background fetch completed). Fetches on demand and caches the result.
+  Future<Uint8List?> getOrFetchImage(TaxExpenseRow e) async {
+    if (imageCache.containsKey(e.expenseId)) return imageCache[e.expenseId];
+    if (!e.hasReceipt) return null;
+    try {
+      final signedUrl = await Supabase.instance.client.storage
+          .from(_bucket)
+          .createSignedUrl(e.receiptPath!, 60 * 5);
+      final response = await http.get(Uri.parse(signedUrl));
+      if (response.statusCode == 200) {
+        imageCache[e.expenseId] = response.bodyBytes;
+        return response.bodyBytes;
+      }
+    } catch (err) {
+      debugPrint('[TaxController] on-demand fetch failed: $err');
+    }
+    return null;
+  }
+
+  // ── Build groups ───────────────────────────────────────────────────────────
+
+  List<TaxGroupSummary> _buildGroups(
+    Map<String, double> claimable,
+    List<TaxExpenseRow> allExpenses,
+  ) {
+    final result = <TaxGroupSummary>[];
+
+    for (final cap in kTaxReliefCaps) {
+      final groupClaimable =
+          cap.codes.fold(0.0, (sum, code) => sum + (claimable[code] ?? 0.0));
+
+      if (groupClaimable == 0.0) {
+        final hasExpenses =
+            allExpenses.any((e) => cap.codes.contains(e.incomeTaxCategory));
+        if (!hasExpenses) continue;
+      }
+
+      final groupExpenses = allExpenses
+          .where((e) => cap.codes.contains(e.incomeTaxCategory))
+          .toList();
+
+      if (groupExpenses.isEmpty && groupClaimable == 0.0) continue;
+
+      result.add(TaxGroupSummary(
+        capGroup: cap.capGroup,
+        label: _capGroupLabel(cap.capGroup),
+        claimable: double.parse(groupClaimable.toStringAsFixed(2)),
+        limit: cap.totalCap,
+        expenses: groupExpenses,
+      ));
+    }
+
+    return result;
+  }
+
+  String _capGroupLabel(String capGroup) {
+    const labels = <String, String>{
+      '2': 'Parents & Grandparents',
+      '3': 'Basic Supporting Equipment',
+      '5': 'Education Fees (Self)',
+      '6_7_8': 'Medical Expenses',
+      '9': 'Lifestyle - Books / Tech / Internet',
+      '10': 'Lifestyle - Sports / Gym',
+      '11': 'Breastfeeding Equipment',
+      '12': 'Child Care Fees',
+      '13': 'Net Deposit in SSPN',
+      '14': 'Husband / Wife / Alimony',
+      '17': 'Life Insurance & EPF',
+      '18': 'PRS / Deferred Annuity',
+      '19': 'Education & Medical Insurance',
+      '20': 'SOCSO / PERKESO',
+      '21': 'EV Charging / Food Waste Machine',
+      '22': 'Housing Loan Interest',
+    };
+    return labels[capGroup] ?? capGroup;
+  }
+
+  // ── Totals ─────────────────────────────────────────────────────────────────
+
+  double get totalClaimable =>
+      groups.value.fold(0.0, (sum, g) => sum + g.claimable);
 }

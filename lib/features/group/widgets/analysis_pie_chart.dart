@@ -23,21 +23,6 @@ class _SliceData {
   });
 }
 
-String _shortName(String cat) {
-  const map = {
-    'Food & Beverages': 'Food & Bev.',
-    'Transport & Petrol': 'Transport',
-    'Shopping': 'Shopping',
-    'Entertainment': 'Entertain.',
-    'Groceries': 'Groceries',
-    'Utilities': 'Utilities',
-    'Medical & Health': 'Medical',
-    'Travel': 'Travel',
-    'Others': 'Others',
-  };
-  return map[cat] ?? cat;
-}
-
 class AnalysisPieChart extends StatelessWidget {
   final String baseCurrency;
   const AnalysisPieChart({super.key, required this.baseCurrency});
@@ -64,7 +49,7 @@ class AnalysisPieChart extends StatelessWidget {
     final slices = List.generate(sorted.length, (i) {
       final pct = sorted[i].value / grand * 100;
       return _SliceData(
-        name: _shortName(sorted[i].key),
+        name: sorted[i].key,
         value: sorted[i].value,
         pct: pct,
         color: rankColor(i),

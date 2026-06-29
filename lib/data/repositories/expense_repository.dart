@@ -11,15 +11,20 @@ class ExpenseRepository {
   SupabaseClient get _client => SupabaseClientProvider.client;
   static const _uuid = Uuid();
 
+  // ── Select string ─────────────────────────────────────────────────────────
+
+  static const _expenseColumns =
+      'expense_id, group_id, date, description, category, total_amount, '
+      'converted_amount, currency, exchange_rate, split_method, paid_by, '
+      'discount, rounding, income_tax_category, income_tax_member_id, '
+      'myr_amount';
+
   // ── Fetch ─────────────────────────────────────────────────────────────────
 
   Future<List<ExpenseModel>> fetchExpenses(String groupId) async {
     final rows = await _client
         .from('expense')
-        .select(
-            'expense_id, group_id, date, description, category, total_amount, '
-            'converted_amount, currency, exchange_rate, split_method, paid_by, '
-            'discount, rounding, income_tax_category, income_tax_member_id')
+        .select(_expenseColumns)
         .eq('group_id', groupId)
         .order('date', ascending: false);
 
@@ -32,16 +37,14 @@ class ExpenseRepository {
       getExpenseDetail(String expenseId) async {
     final expenseRow = await _client
         .from('expense')
-        .select(
-            'expense_id, group_id, date, description, category, total_amount, '
-            'converted_amount, currency, exchange_rate, split_method, paid_by, '
-            'discount, rounding, income_tax_category, income_tax_member_id')
+        .select(_expenseColumns)
         .eq('expense_id', expenseId)
         .single();
 
     final splitsRaw = await _client
         .from('split')
-        .select('split_id, expense_id, debtor_id, creditor_id, amount_owed, converted_amt_owed')
+        .select(
+            'split_id, expense_id, debtor_id, creditor_id, amount_owed, converted_amt_owed')
         .eq('expense_id', expenseId);
 
     final splits = (splitsRaw as List)
@@ -50,8 +53,8 @@ class ExpenseRepository {
         .toList();
 
     return (
-      expense: ExpenseModel.fromMap(
-          Map<String, dynamic>.from(expenseRow as Map)),
+      expense:
+          ExpenseModel.fromMap(Map<String, dynamic>.from(expenseRow as Map)),
       splits: splits,
     );
   }
@@ -99,14 +102,12 @@ class ExpenseRepository {
   // ── Delete ────────────────────────────────────────────────────────────────
 
   Future<void> deleteExpense(String expenseId) async {
-    // Delete in FK-safe order
     final itemRows = await _client
         .from('item')
         .select('item_id')
         .eq('expense_id', expenseId);
-    final itemIds = (itemRows as List)
-        .map((r) => r['item_id'] as String)
-        .toList();
+    final itemIds =
+        (itemRows as List).map((r) => r['item_id'] as String).toList();
 
     if (itemIds.isNotEmpty) {
       await _client

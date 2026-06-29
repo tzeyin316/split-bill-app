@@ -14,6 +14,9 @@ class ExpenseModel {
   final double rounding;
   final String? incomeTaxCategory;
   final String? incomeTaxMemberId;
+  // MYR-normalised amount for tax relief aggregation across groups.
+  // Always set at insert/update time; 0.0 as fallback if rate unavailable.
+  final double myrAmount;
 
   const ExpenseModel({
     required this.expenseId,
@@ -31,6 +34,7 @@ class ExpenseModel {
     this.rounding = 0.0,
     this.incomeTaxCategory,
     this.incomeTaxMemberId,
+    this.myrAmount = 0.0,
   });
 
   factory ExpenseModel.fromMap(Map<String, dynamic> map) {
@@ -51,6 +55,7 @@ class ExpenseModel {
       rounding: (map['rounding'] as num?)?.toDouble() ?? 0.0,
       incomeTaxCategory: map['income_tax_category'] as String?,
       incomeTaxMemberId: map['income_tax_member_id'] as String?,
+      myrAmount: (map['myr_amount'] as num?)?.toDouble() ?? 0.0,
     );
   }
 
@@ -71,6 +76,45 @@ class ExpenseModel {
       'rounding': rounding,
       'income_tax_category': incomeTaxCategory,
       'income_tax_member_id': incomeTaxMemberId,
+      'myr_amount': myrAmount,
     };
+  }
+
+  ExpenseModel copyWith({
+    String? expenseId,
+    String? groupId,
+    String? paidBy,
+    String? description,
+    String? category,
+    double? totalAmount,
+    double? convertedAmount,
+    String? currency,
+    double? exchangeRate,
+    String? splitMethod,
+    DateTime? date,
+    double? discount,
+    double? rounding,
+    String? incomeTaxCategory,
+    String? incomeTaxMemberId,
+    double? myrAmount,
+  }) {
+    return ExpenseModel(
+      expenseId: expenseId ?? this.expenseId,
+      groupId: groupId ?? this.groupId,
+      paidBy: paidBy ?? this.paidBy,
+      description: description ?? this.description,
+      category: category ?? this.category,
+      totalAmount: totalAmount ?? this.totalAmount,
+      convertedAmount: convertedAmount ?? this.convertedAmount,
+      currency: currency ?? this.currency,
+      exchangeRate: exchangeRate ?? this.exchangeRate,
+      splitMethod: splitMethod ?? this.splitMethod,
+      date: date ?? this.date,
+      discount: discount ?? this.discount,
+      rounding: rounding ?? this.rounding,
+      incomeTaxCategory: incomeTaxCategory ?? this.incomeTaxCategory,
+      incomeTaxMemberId: incomeTaxMemberId ?? this.incomeTaxMemberId,
+      myrAmount: myrAmount ?? this.myrAmount,
+    );
   }
 }

@@ -642,6 +642,10 @@ class _AddExpensePageState extends State<AddExpensePage> {
       final convertedAmount = _isSameCurrency
           ? totalAmount
           : expenseRound2(_grandTotal * exchangeRate);
+      final myrAmount = await _computeMyrAmount(
+        totalAmount: totalAmount,
+        convertedAmount: convertedAmount,
+      );
 
       // Update the parent expense row in-place
       await _client.from('expense').update({
@@ -658,6 +662,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
         'rounding': expenseRound2(_rounding),
         'income_tax_category': _incomeTaxCategory,
         'income_tax_member_id': _incomeTaxMemberId,
+        'myr_amount': myrAmount,
       }).eq('expense_id', expenseId);
 
       // Wipe and re-insert child rows.
@@ -712,6 +717,10 @@ class _AddExpensePageState extends State<AddExpensePage> {
     final convertedAmount = _isSameCurrency
         ? totalAmount
         : expenseRound2(_grandTotal * exchangeRate);
+    final myrAmount = await _computeMyrAmount(
+      totalAmount: totalAmount,
+      convertedAmount: convertedAmount,
+    );
 
     await _client.from('expense').insert({
       'expense_id': expenseId,
@@ -727,6 +736,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
       'paid_by': _paidByMemberId,
       'discount': expenseRound2(_discount),
       'rounding': expenseRound2(_rounding),
+      'myr_amount': myrAmount,
       if (_incomeTaxCategory != null) 'income_tax_category': _incomeTaxCategory,
       if (_incomeTaxMemberId != null)
         'income_tax_member_id': _incomeTaxMemberId,
@@ -916,6 +926,36 @@ class _AddExpensePageState extends State<AddExpensePage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), duration: const Duration(seconds: 6)),
     );
+  }
+
+  // ── MYR amount ───────────────────────────────────────────────────────────────
+
+  /// Returns the expense total normalised to MYR for tax relief aggregation.
+  ///
+  ///   1. Expense currency is MYR              → totalAmount (exact)
+  ///   2. Group base currency is MYR           → convertedAmount (already MYR)
+  ///   3. Neither is MYR                       → fetch currency → MYR middle
+  ///                                             rate from BNM; falls back to
+  ///                                             0.00 if unavailable so the
+  ///                                             save is never blocked.
+  Future<double> _computeMyrAmount({
+    required double totalAmount,
+    required double convertedAmount,
+  }) async {
+    if (_currency == 'MYR') return totalAmount;
+    if (widget.baseCurrency == 'MYR') return convertedAmount;
+
+    // Case 3 — group base is also non-MYR; need a separate currency → MYR rate.
+    try {
+      final myrRate = await CurrencyApi.fetchMiddleRate(
+        currencyCode: _currency,
+        date: _date,
+      );
+      return expenseRound2(totalAmount * myrRate);
+    } catch (e) {
+      debugPrint('[expense_sheet] MYR rate fetch failed: $e. myr_amount = 0');
+      return 0.0;
+    }
   }
 
   Future<void> _pickReceipt() async {
