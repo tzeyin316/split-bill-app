@@ -193,13 +193,25 @@ const kTaxReliefCaps = <TaxReliefCap>[
   //   all of 8.*         → RM6,000 combined  (key '8')
   TaxReliefCap(
     capGroup: '6_7_8',
-    codes: ['6.1', '6.2', '6.3', '6.4', '7.1', '7.2', '7.3', '7.4', '7.5', '8.1', '8.2'],
+    codes: [
+      '6.1',
+      '6.2',
+      '6.3',
+      '6.4',
+      '7.1',
+      '7.2',
+      '7.3',
+      '7.4',
+      '7.5',
+      '8.1',
+      '8.2'
+    ],
     totalCap: 10000,
     subCaps: {
       '6.3': 1000,
       '6.4': 1000,
-      '7': 1000,   // group subtotal key
-      '8': 6000,   // group subtotal key
+      '7': 1000, // group subtotal key
+      '8': 6000, // group subtotal key
     },
   ),
   TaxReliefCap(
@@ -267,6 +279,22 @@ const kTaxReliefCaps = <TaxReliefCap>[
   ),
 ];
 
+// ── Pooled cap helper ─────────────────────────────────────────────────────────
+
+/// Returns the leaf-code prefixes sharing [capGroup]'s cap, e.g.
+/// '6_7_8' → ['6', '7', '8']. A cap whose codes all share one prefix
+/// (e.g. '5' → ['5.1', '5.2', '5.3']) returns a single-item list ['5'].
+/// A length > 1 result means this cap pools multiple distinct LHDN
+/// categories under one combined limit. Falls back to [capGroup] itself
+/// if no matching cap is found.
+List<String> mainCategoryCodesFor(String capGroup) {
+  final cap = kTaxReliefCaps.where((c) => c.capGroup == capGroup).firstOrNull;
+  if (cap == null || cap.codes.isEmpty) return [capGroup];
+  final prefixes = cap.codes.map((c) => c.split('.').first).toSet().toList()
+    ..sort();
+  return prefixes;
+}
+
 // ── Cap calculation ───────────────────────────────────────────────────────────
 
 /// Applies YA 2025 cap rules to [rawTotals] and returns a map of
@@ -283,8 +311,7 @@ Map<String, double> applyReliefCaps(
 
   for (final cap in kTaxReliefCaps) {
     // Override cap22 tier if needed
-    final effectiveTotalCap =
-        cap.capGroup == '22' ? cap22Tier : cap.totalCap;
+    final effectiveTotalCap = cap.capGroup == '22' ? cap22Tier : cap.totalCap;
 
     // Step 1 — apply individual code sub-caps
     final afterSubCap = <String, double>{};
@@ -312,17 +339,15 @@ Map<String, double> applyReliefCaps(
     }
 
     // Step 3 — apply outer total cap across all codes in this group
-    final groupTotal =
-        afterSubCap.values.fold(0.0, (sum, v) => sum + v);
+    final groupTotal = afterSubCap.values.fold(0.0, (sum, v) => sum + v);
 
     final scaleFactor = (groupTotal > effectiveTotalCap && groupTotal > 0)
         ? effectiveTotalCap / groupTotal
         : 1.0;
 
     for (final code in cap.codes) {
-      claimable[code] =
-          double.parse(((afterSubCap[code] ?? 0.0) * scaleFactor)
-              .toStringAsFixed(2));
+      claimable[code] = double.parse(
+          ((afterSubCap[code] ?? 0.0) * scaleFactor).toStringAsFixed(2));
     }
   }
 

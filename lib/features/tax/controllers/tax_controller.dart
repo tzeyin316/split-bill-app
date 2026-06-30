@@ -142,6 +142,46 @@ class TaxController {
     final result = <TaxGroupSummary>[];
 
     for (final cap in kTaxReliefCaps) {
+      final mainCodes = mainCategoryCodesFor(cap.capGroup);
+
+      // Caps that pool multiple distinct LHDN categories under one shared
+      // limit (currently only 6/7/8 sharing RM10,000) are split into one
+      // display card per main category, each tagged with the pool's limit.
+      if (mainCodes.length > 1) {
+        final subClaimableByCode = <String, double>{};
+        final subExpensesByCode = <String, List<TaxExpenseRow>>{};
+        for (final code in mainCodes) {
+          final subCodes =
+              cap.codes.where((c) => c.startsWith('$code.')).toList();
+          final subClaimable =
+              subCodes.fold(0.0, (sum, c) => sum + (claimable[c] ?? 0.0));
+          final subExpenses = allExpenses
+              .where((e) => subCodes.contains(e.incomeTaxCategory))
+              .toList();
+          if (subExpenses.isEmpty && subClaimable == 0.0) continue;
+          subClaimableByCode[code] =
+              double.parse(subClaimable.toStringAsFixed(2));
+          subExpensesByCode[code] = subExpenses;
+        }
+
+        final poolClaimable =
+            subClaimableByCode.values.fold(0.0, (sum, v) => sum + v);
+
+        for (final code in subClaimableByCode.keys) {
+          result.add(TaxGroupSummary(
+            capGroup: cap.capGroup,
+            label: _mainCodeLabel(code),
+            claimable: subClaimableByCode[code]!,
+            limit: cap.subCaps?[code],
+            expenses: subExpensesByCode[code]!,
+            mainCode: code,
+            poolLimit: cap.totalCap,
+            poolClaimable: poolClaimable,
+          ));
+        }
+        continue;
+      }
+
       final groupClaimable =
           cap.codes.fold(0.0, (sum, code) => sum + (claimable[code] ?? 0.0));
 
@@ -168,6 +208,9 @@ class TaxController {
 
     return result;
   }
+
+  String _mainCodeLabel(String code) =>
+      kTaxReliefEntries.where((e) => e.code == code).firstOrNull?.label ?? code;
 
   String _capGroupLabel(String capGroup) {
     const labels = <String, String>{

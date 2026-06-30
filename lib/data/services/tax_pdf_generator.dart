@@ -143,6 +143,30 @@ class TaxPdfGenerator {
       final groupClaimableTotal =
           activeCodes.fold(0.0, (s, c) => s + (claimableByCode[c] ?? 0.0));
 
+      // Pooled-limit note — once, above the first card of a shared-cap group
+      if (group.poolLimit != null &&
+          (gi == 0 || groups[gi - 1].capGroup != group.capGroup)) {
+        final poolClaimable = groups
+            .where((g) => g.capGroup == group.capGroup && g.poolLimit != null)
+            .fold(0.0, (s, g) => s + g.claimable);
+        rows.add(pw.TableRow(
+          children: [
+            pw.Padding(
+              padding:
+                  const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: pw.Text(
+                'Pooled limit (categories ${_poolCodesLabel(group.capGroup)}): '
+                'RM ${_fmt(poolClaimable)} / RM ${_fmtLimit(group.poolLimit!)}',
+                style: pw.TextStyle(
+                    fontSize: 8, fontStyle: pw.FontStyle.italic, color: _grey),
+              ),
+            ),
+            pw.SizedBox(),
+            pw.SizedBox(),
+          ],
+        ));
+      }
+
       // No borders between groups
       const groupTopBorder = pw.BoxDecoration();
 
@@ -162,7 +186,7 @@ class TaxPdfGenerator {
               padding:
                   const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
               child: pw.Text(
-                _headerCode(group.capGroup) + ' - ' + group.label + cappedNote,
+                _headerCode(group) + ' - ' + group.label + cappedNote,
                 style: pw.TextStyle(
                     fontWeight: pw.FontWeight.bold,
                     fontSize: 9,
@@ -202,7 +226,7 @@ class TaxPdfGenerator {
           pw.Padding(
             padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
             child: pw.Text(
-              _headerCode(group.capGroup) + ' - ' + group.label,
+              _headerCode(group) + ' - ' + group.label,
               style: pw.TextStyle(
                   fontWeight: pw.FontWeight.bold,
                   fontSize: 9,
@@ -354,11 +378,20 @@ class TaxPdfGenerator {
       decoration: pw.BoxDecoration(
           border: pw.Border(bottom: pw.BorderSide(color: _divider, width: 1))),
       child: pw.Text(
-        '${_headerCode(group.capGroup)} - ${group.label}',
+        '${_headerCode(group)} - ${group.label}',
         style: pw.TextStyle(
             fontSize: 13, fontWeight: pw.FontWeight.bold, color: _textPrimary),
       ),
     ));
+    if (group.poolLimit != null) {
+      content.add(pw.SizedBox(height: 4));
+      content.add(pw.Text(
+        'Shares a pooled RM ${_fmtLimit(group.poolLimit!)} limit with '
+        'categories ${_poolCodesLabel(group.capGroup)}.',
+        style: pw.TextStyle(
+            fontSize: 8, fontStyle: pw.FontStyle.italic, color: _grey),
+      ));
+    }
     content.add(pw.SizedBox(height: 12));
 
     // Figure numbers assigned in order across all codes
@@ -665,8 +698,14 @@ class TaxPdfGenerator {
 
   // ── Format helpers ─────────────────────────────────────────────────────────
 
-  static String _headerCode(String capGroup) =>
-      capGroup == '6_7_8' ? '6 - 8' : capGroup;
+  static String _headerCode(TaxGroupSummary group) =>
+      group.mainCode ?? group.capGroup;
+
+  static String _poolCodesLabel(String capGroup) {
+    final codes = mainCategoryCodesFor(capGroup);
+    if (codes.length <= 1) return capGroup;
+    return '${codes.sublist(0, codes.length - 1).join(', ')} & ${codes.last}';
+  }
 
   static String _fmt(double v) => v
       .toStringAsFixed(2)
@@ -679,39 +718,8 @@ class TaxPdfGenerator {
           .replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]},')
       : _fmt(v);
 
-  static String _fmtDateFull(DateTime d) {
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${d.day} ${months[d.month - 1]} ${d.year}';
-  }
+  static String _fmtDateFull(DateTime d) =>
+      '${d.day} ${kExpenseMonths[d.month - 1]} ${d.year}';
 
-  static String _monthName(int month) {
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return months[month - 1];
-  }
+  static String _monthName(int month) => kExpenseMonths[month - 1];
 }

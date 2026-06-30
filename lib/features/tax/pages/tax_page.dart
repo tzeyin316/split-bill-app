@@ -10,6 +10,10 @@ import '../widgets/tax_category_card.dart';
 
 const _kOrange = Color(0xFFE07B2A);
 
+String _fmt(double v) => v
+    .toStringAsFixed(2)
+    .replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+\.)'), (m) => '${m[1]},');
+
 class TaxPage extends StatefulWidget {
   const TaxPage({super.key});
 
@@ -63,17 +67,17 @@ class _TaxPageState extends State<TaxPage> {
           ),
           const Spacer(),
           // Export icon
-          IconButton(
-            onPressed: () => TaxExportService.export(context),
-            icon: const Icon(
-              Icons.upload_file_rounded,
-              size: 22,
-              color: AppColors.textSecondary,
+          GestureDetector(
+            onTap: () => TaxExportService.export(context),
+            child: SizedBox(
+              width: 36,
+              height: 36,
+              child: Icon(
+                Icons.upload_file_rounded,
+                size: 18,
+                color: AppColors.textSecondary,
+              ),
             ),
-            padding: const EdgeInsets.all(8),
-            constraints: const BoxConstraints(),
-            splashRadius: 20,
-            tooltip: 'Export PDF',
           ),
         ],
       ),
@@ -310,10 +314,6 @@ class _TaxPageState extends State<TaxPage> {
       ),
     );
   }
-
-  String _fmt(double v) => v
-      .toStringAsFixed(2)
-      .replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+\.)'), (m) => '${m[1]},');
 }
 
 // ── Year arrow button ─────────────────────────────────────────────────────────

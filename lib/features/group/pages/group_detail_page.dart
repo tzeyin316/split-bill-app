@@ -7,6 +7,7 @@ import 'group_analysis_tab.dart';
 import 'expense_sheet.dart';
 import 'payment_sheet.dart';
 import 'edit_group_page.dart';
+import '../../tax/controllers/tax_controller.dart';
 
 class GroupDetailPage extends StatefulWidget {
   final String groupId;
@@ -203,6 +204,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                   _homeKey.currentState?.reload();
                   _activityKey.currentState?.reload();
                   _analysisKey.currentState?.reload();
+                  TaxController.instance.load();
                 },
               ),
             ),

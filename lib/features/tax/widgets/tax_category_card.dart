@@ -8,9 +8,8 @@ import '../../../models/tax_relief_model.dart';
 import '../controllers/tax_controller.dart';
 import 'tax_receipt_viewer.dart';
 
-// Same colour as the image icon — matches primary
-const _kPillColor =
-    Color(0xFF4A90D9); // matches AppColors.primary; adjust if needed
+// Same orange as the export icon on the Tax Relief app bar
+const _kPillColor = Color(0xFFE07B2A);
 const _kHeaderBg = Color(0xFFF2F2F2); // master col header grey
 const _kDivider = Color(0xFFEEEEEE); // thin divider between sub-groups
 const _kRedLight = Color(0xFFFFEDED);
@@ -75,10 +74,12 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
   }
 
   String get _headerCode {
+    final mainCode = widget.group.mainCode;
+    if (mainCode != null) return mainCode;
     final cap = _cap;
     if (cap == null) return widget.group.capGroup;
     if (cap.codes.length == 1) return cap.codes.first;
-    return cap.capGroup == '6_7_8' ? '6 – 8' : cap.capGroup;
+    return cap.capGroup;
   }
 
   String _labelFor(String code) =>
@@ -140,7 +141,8 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
   // ── Header ─────────────────────────────────────────────────────────────────
 
   Widget _buildHeader(TaxGroupSummary g) {
-    final limitStr = _fmtLimit(g.limit);
+    final limit = g.limit;
+    final limitStr = limit != null ? _fmtLimit(limit) : null;
 
     return GestureDetector(
       onTap: _toggle,
@@ -175,36 +177,71 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
                     ),
                   ),
                   const SizedBox(height: 5),
-                  // Claimable pill — same colour as img receipt icon
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: _kPillColor.withOpacity(0.10),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Claimable  ',
-                          style: GoogleFonts.inter(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w500,
-                            color: _kPillColor.withOpacity(0.75),
+                  if (limitStr != null)
+                    // Claimable pill — same colour as img receipt icon
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: _kPillColor.withOpacity(0.10),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Claimable  ',
+                            style: GoogleFonts.inter(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w500,
+                              color: _kPillColor.withOpacity(0.75),
+                            ),
                           ),
-                        ),
-                        Text(
-                          'RM ${_fmt(g.claimable)} / RM $limitStr',
-                          style: GoogleFonts.inter(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: _kPillColor,
+                          Text(
+                            'RM ${_fmt(g.claimable)} / RM $limitStr',
+                            style: GoogleFonts.inter(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: _kPillColor,
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
+                  if (g.poolLimit != null) ...[
+                    if (limitStr != null) const SizedBox(height: 4),
+                    // Pooled limit pill — same style, shared across this
+                    // category's pool (e.g. categories 6, 7 & 8)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: _kPillColor.withOpacity(0.10),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'Pooled limit  ',
+                            style: GoogleFonts.inter(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w500,
+                              color: _kPillColor.withOpacity(0.75),
+                            ),
+                          ),
+                          Text(
+                            'RM ${_fmt(g.poolClaimable ?? 0)} / RM ${_fmtLimit(g.poolLimit!)}',
+                            style: GoogleFonts.inter(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: _kPillColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -222,8 +259,6 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
     for (final e in g.expenses) {
       byCode.putIfAbsent(e.incomeTaxCategory, () => []).add(e);
     }
-    final hasMultipleCodes = byCode.keys.length > 1;
-
     // Collect sub-groups that have expenses, in order
     final activeCodes = codeOrder.where(byCode.containsKey).toList();
 
@@ -246,7 +281,7 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
                   height: 1,
                   color: _kDivider,
                   margin: const EdgeInsets.symmetric(horizontal: 14)),
-            if (hasMultipleCodes) _buildSubCategoryHeader(activeCodes[i]),
+            _buildSubCategoryHeader(activeCodes[i]),
             ...byCode[activeCodes[i]]!.map(_buildExpenseRow),
           ],
 
@@ -424,10 +459,10 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
             child: Container(
               padding: const EdgeInsets.all(5),
               decoration: BoxDecoration(
-                color: const Color.fromARGB(255, 228, 196, 155),
+                color: _kPillColor.withOpacity(0.10),
                 borderRadius: BorderRadius.circular(6),
               ),
-              child: Icon(Icons.image_outlined, size: 16, color: AppColors.primary),
+              child: Icon(Icons.image_outlined, size: 16, color: _kPillColor),
             ),
           );
         },
@@ -444,23 +479,7 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
         color: AppColors.textSecondary,
       );
 
-  String _fmtDate(DateTime d) {
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${d.day} ${months[d.month - 1]}';
-  }
+  String _fmtDate(DateTime d) => '${d.day} ${kExpenseMonths[d.month - 1]}';
 
   String _fmt(double v) => v
       .toStringAsFixed(2)

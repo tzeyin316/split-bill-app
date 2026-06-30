@@ -24,18 +24,35 @@ class TaxExpenseRow {
 
 /// One cap group shown as an expandable card.
 class TaxGroupSummary {
-  final String capGroup; // e.g. '2', '6_7_8', '9'
+  final String capGroup; // e.g. '2', '6_7_8', '9' — cap-definition lookup key
   final String label;
   final double claimable; // already capped, never exceeds limit
-  final double limit; // outer cap e.g. 10000
+  final double? limit; // outer cap e.g. 10000; null when this card shares
+  // a pooled cap with no individual number of its own (see poolLimit)
   final List<TaxExpenseRow> expenses;
+
+  /// Set only when this card represents one main category within a
+  /// pooled cap shared by several categories (e.g. '6', '7', '8' all
+  /// sharing one RM10,000 limit). [capGroup] stays the pool's identifier
+  /// so cap lookups keep working; this overrides it for display.
+  final String? mainCode;
+
+  /// The shared pool's outer cap, set alongside [mainCode].
+  final double? poolLimit;
+
+  /// The pool's current combined claimable total across all its cards,
+  /// set alongside [mainCode]. Used to render a "Pooled limit" pill.
+  final double? poolClaimable;
 
   const TaxGroupSummary({
     required this.capGroup,
     required this.label,
     required this.claimable,
-    required this.limit,
+    this.limit,
     required this.expenses,
+    this.mainCode,
+    this.poolLimit,
+    this.poolClaimable,
   });
 
   int get missingReceiptCount => expenses.where((e) => !e.hasReceipt).length;
