@@ -30,6 +30,10 @@ class GroupActivityTab extends StatefulWidget {
   final String baseCurrency;
   final double bottomPadding;
   final VoidCallback? onDataChanged;
+  // Fires true when the receipt-scan loading overlay appears, false when it
+  // clears. Lets the parent (e.g. GroupDetailPage) disable the bottom tab
+  // bar for the duration so it can't be tapped mid-scan.
+  final ValueChanged<bool>? onLoadingOverlayChanged;
 
   const GroupActivityTab({
     super.key,
@@ -38,6 +42,7 @@ class GroupActivityTab extends StatefulWidget {
     required this.baseCurrency,
     required this.bottomPadding,
     this.onDataChanged,
+    this.onLoadingOverlayChanged,
   });
 
   @override
@@ -49,11 +54,6 @@ class GroupActivityTabState extends State<GroupActivityTab> {
 
   bool _loading = true;
   String? _error;
-
-  // True while a picked receipt image is being sent to Gemini for scanning,
-  // before AddExpensePage is pushed. Shown as an overlay on this tab so the
-  // user isn't dropped onto an empty form while it happens.
-  bool _addingExpense = false;
 
   List<_FeedItem> _feed = [];
 
@@ -364,7 +364,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
         '[group_activity_tab] picked receipt image: ${receiptFile.path}');
 
     ReceiptScanResult? scanResult;
-    setState(() => _addingExpense = true);
+    _setAddingExpense(true);
     try {
       final bytes = await File(receiptFile.path).readAsBytes();
       debugPrint('[group_activity_tab] image size: ${bytes.length} bytes');
@@ -400,7 +400,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
         );
       }
     } finally {
-      if (mounted) setState(() => _addingExpense = false);
+      _setAddingExpense(false);
     }
     if (!mounted) return;
 
@@ -441,6 +441,14 @@ class GroupActivityTabState extends State<GroupActivityTab> {
         ),
       ),
     );
+  }
+
+  // Notifies the parent (GroupDetailPage) so it can show the loading
+  // overlay full-screen — including over the floating nav — rather than
+  // drawing one scoped to just this tab's bounds.
+  void _setAddingExpense(bool value) {
+    if (!mounted) return;
+    widget.onLoadingOverlayChanged?.call(value);
   }
 
   String _mimeTypeFor(String path) {
@@ -604,29 +612,6 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           bottom: 16 + 62 + 12 + MediaQuery.of(context).padding.bottom,
           child: _AddButton(onTap: _showAddSheet),
         ),
-        if (_addingExpense)
-          Positioned.fill(
-            child: Container(
-              color: Colors.grey.shade900.withValues(alpha: 0.85),
-              child: const Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircularProgressIndicator(color: Colors.orange),
-                    SizedBox(height: 16),
-                    Text(
-                      'Reading your receipt…',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
       ],
     );
   }

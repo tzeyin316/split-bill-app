@@ -25,6 +25,10 @@ class GroupDetailPage extends StatefulWidget {
 class _GroupDetailPageState extends State<GroupDetailPage> {
   int _tabIndex = 0;
 
+  // True while GroupActivityTab is showing its receipt-scan loading overlay.
+  // Used to lock the floating bottom nav so it can't be tapped mid-scan.
+  bool _activityOverlayLoading = false;
+
   static const _tabs = ['Home', 'Activity', 'Analysis'];
   static const _icons = [
     Icons.home_rounded,
@@ -237,6 +241,11 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                     _homeKey.currentState?.reload();
                     _analysisKey.currentState?.reload();
                   },
+                  onLoadingOverlayChanged: (loading) {
+                    if (mounted) {
+                      setState(() => _activityOverlayLoading = loading);
+                    }
+                  },
                 ),
                 GroupAnalysisTab(
                   key: _analysisKey,
@@ -253,13 +262,55 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
             left: 20,
             right: 20,
             bottom: 16 + MediaQuery.of(context).padding.bottom,
-            child: _FloatingNav(
-              currentIndex: _tabIndex,
-              tabs: _tabs,
-              icons: _icons,
-              onTap: (i) => setState(() => _tabIndex = i),
+            child: IgnorePointer(
+              ignoring: _activityOverlayLoading,
+              child: _FloatingNav(
+                currentIndex: _tabIndex,
+                tabs: _tabs,
+                icons: _icons,
+                onTap: (i) => setState(() => _tabIndex = i),
+              ),
             ),
           ),
+
+          // ── Receipt-scan loading overlay ─────────────────────────────────
+          // Drawn last so it sits above the floating nav too, dimming and
+          // blocking the whole screen (not just the tab body) while active.
+          if (_activityOverlayLoading)
+            Positioned.fill(
+              child: Container(
+                // Same lighter scrim used behind a bottom sheet / pop-up card.
+                color: Colors.black54,
+                child: Center(
+                  child: Card(
+                    color: Colors.grey.shade800,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: const Padding(
+                      padding:
+                          EdgeInsets.symmetric(horizontal: 32, vertical: 28),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircularProgressIndicator(color: Colors.orange),
+                          SizedBox(height: 16),
+                          Text(
+                            'Reading your receipt…',
+                            style: TextStyle(
+                              color: Colors.orange,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
