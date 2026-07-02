@@ -186,7 +186,11 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
         .map((t) => TaxSeed(
               taxId: t['tax_id'] as String,
               name: t['tax_name'] as String? ?? '',
-              rate: (t['tax_rate'] as num).toDouble(),
+              // DB stores tax_rate as a decimal fraction (0.06 = 6%);
+              // TaxSeed.rate / the edit form's rateCtrl expect the
+              // percentage form (6), matching AddExpensePage's live
+              // calc (`_itemsSubtotal * rate / 100`).
+              rate: (t['tax_rate'] as num).toDouble() * 100,
             ))
         .toList();
 
@@ -496,8 +500,8 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
                           isSub: true),
                     // Tax rows — always show original-currency tax_amount
                     ..._taxes.map((t) => _InfoRow(
-                          label:
-                              '${t['tax_name']} (${(t['tax_rate'] as num).toStringAsFixed(1)}%)',
+                          label: '${t['tax_name']} '
+                              '(${((t['tax_rate'] as num).toDouble() * 100).toStringAsFixed(1)}%)',
                           value:
                               '${item.rawCurrency} ${(t['tax_amount'] as num).toStringAsFixed(2)}',
                         )),

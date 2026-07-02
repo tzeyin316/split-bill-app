@@ -1,11 +1,13 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../data/services/currency_api.dart';
+import '../../../models/receipt_scan_result_model.dart';
 import '../../../core/theme/app_theme.dart';
 import '../widgets/expense_form_widgets.dart';
 
@@ -115,6 +117,17 @@ class AddExpensePage extends StatefulWidget {
   /// from this seed. The save button will call [_update] instead of [_insert].
   final ExpenseEditSeed? editSeed;
 
+  /// When non-null (add mode only), pre-fills Step 1/3 fields from an
+  /// already-completed Gemini scan — the caller now does the picking and
+  /// scanning itself (on the activity page, before navigating here) rather
+  /// than this page doing it. Ignored if [editSeed] is set.
+  final ReceiptScanResult? initialScan;
+
+  /// Local path of the image the caller already picked/captured, whether or
+  /// not [initialScan] succeeded — this still needs to be attached so
+  /// [_writeChildren]'s existing storage-upload logic picks it up on save.
+  final String? initialReceiptPath;
+
   const AddExpensePage({
     super.key,
     required this.groupId,
@@ -122,6 +135,8 @@ class AddExpensePage extends StatefulWidget {
     required this.entryType,
     required this.onSaved,
     this.editSeed,
+    this.initialScan,
+    this.initialReceiptPath,
   });
 
   bool get isEditing => editSeed != null;
@@ -189,14 +204,24 @@ class _AddExpensePageState extends State<AddExpensePage> {
     return _items.fold(0.0, (sum, r) => sum + r.subtotal);
   }
 
-  double get _taxesTotal {
-    // Tax % is always applied to the pre-tax subtotal.
-    final base = _itemsSubtotal;
-    return _taxes.fold(0.0, (sum, t) {
-      final rate = double.tryParse(t.rateCtrl.text) ?? 0;
-      return sum + base * rate / 100;
-    });
+  /// The stored amount for one tax row — rounded to the cent *here*, once,
+  /// so this is the single source of truth both for the live grand total
+  /// and for what actually gets written to the `tax` table in
+  /// [_writeChildren]. Previously those two call sites each ran
+  /// `_itemsSubtotal * rate / 100` independently: [_taxesTotal] summed the
+  /// raw (unrounded) amounts while the save path rounded each row before
+  /// storing it. With 2+ taxes, "round each then sum" (what's actually in
+  /// the `tax` table) can land a cent away from "sum then round once"
+  /// (what `total_amount` used to become) — that's where the -0.01 came
+  /// from. Routing both through this one method removes the discrepancy
+  /// instead of just narrowing it.
+  double _taxAmountFor(ExpenseTaxRow tax) {
+    final rate = double.tryParse(tax.rateCtrl.text) ?? 0.0;
+    return expenseRound2(_itemsSubtotal * rate / 100);
   }
+
+  double get _taxesTotal =>
+      _taxes.fold(0.0, (sum, t) => sum + _taxAmountFor(t));
 
   double get _discount => double.tryParse(_discountCtrl.text) ?? 0;
   double get _rounding => double.tryParse(_roundingCtrl.text) ?? 0;
@@ -221,6 +246,13 @@ class _AddExpensePageState extends State<AddExpensePage> {
       _populateFromSeed(widget.editSeed!);
     } else {
       _addItem();
+      if (widget.initialReceiptPath != null) {
+        _receiptFile = File(widget.initialReceiptPath!);
+        _receiptLocalPath = widget.initialReceiptPath;
+      }
+      if (widget.initialScan != null) {
+        _populateFromScan(widget.initialScan!);
+      }
     }
 
     _loadMembers();
@@ -289,7 +321,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
       _taxes.add(ExpenseTaxRow(
         id: tax.taxId,
         name: tax.name,
-        rate: tax.rate.toStringAsFixed(2),
+        rate: _formatRate(tax.rate),
       ));
     }
 
@@ -618,11 +650,12 @@ class _AddExpensePageState extends State<AddExpensePage> {
         Navigator.pop(context);
         widget.onSaved();
       }
-    } catch (e) {
+    } catch (e, st) {
+      _logSaveError('insert', e, st);
       if (mounted) {
         setState(() {
           _saving = false;
-          _generalError = 'Save failed. Please try again.';
+          _generalError = _saveErrorMessage('Save');
         });
       }
     }
@@ -699,15 +732,40 @@ class _AddExpensePageState extends State<AddExpensePage> {
         Navigator.pop(context);
         widget.onSaved();
       }
-    } catch (e) {
+    } catch (e, st) {
+      _logSaveError('update', e, st);
       if (mounted) {
         setState(() {
           _saving = false;
-          _generalError = 'Update failed. Please try again.';
+          _generalError = _saveErrorMessage('Update');
         });
       }
     }
   }
+
+  // ── Save error reporting ────────────────────────────────────────────────────
+
+  /// Always logs the *real* exception to the terminal — PostgrestException's
+  /// message/code/details/hint specifically, since those are what actually
+  /// point at the broken column/constraint/RLS policy, plus the stack trace.
+  /// Previously this was swallowed entirely into a generic "Save failed."
+  /// with nothing printed anywhere.
+  void _logSaveError(String op, Object e, StackTrace st) {
+    if (e is PostgrestException) {
+      debugPrint('[expense_sheet] $op failed — PostgrestException: '
+          'message="${e.message}", code=${e.code}, '
+          'details=${e.details}, hint=${e.hint}');
+    } else {
+      debugPrint('[expense_sheet] $op failed: $e');
+    }
+    debugPrint('[expense_sheet] $op stack trace:\n$st');
+  }
+
+  /// The app's UI only ever shows this generic message — raw Supabase
+  /// errors (column names, constraint names, error codes) aren't something
+  /// to show end users, in debug builds or otherwise. [_logSaveError]
+  /// above is where the real detail goes, terminal-only.
+  String _saveErrorMessage(String verb) => '$verb failed. Please try again.';
 
   // ── Shared write helpers ────────────────────────────────────────────────────
 
@@ -770,15 +828,21 @@ class _AddExpensePageState extends State<AddExpensePage> {
     // Taxes
     for (final tax in _taxes) {
       final taxId = _uuid.v4();
+      // `rate` is the percentage form (10 for 10%) — what rateCtrl holds
+      // and what _taxAmountFor's live calc divides by 100 to use. The
+      // `tax_rate` column is numeric(5,4): a decimal-fraction rate
+      // (0.1000 for 10%), max magnitude <10. Writing the raw percentage
+      // straight in (as this line always did, pre-scan-feature too) only
+      // overflows once a rate hits double digits — that's the 22003.
       final rate = double.tryParse(tax.rateCtrl.text) ?? 0.0;
-      final taxAmount = expenseRound2(_itemsSubtotal * rate / 100);
+      final taxAmount = _taxAmountFor(tax);
       final convertedTaxAmt =
           _isSameCurrency ? taxAmount : expenseRound2(taxAmount * exchangeRate);
       await _client.from('tax').insert({
         'tax_id': taxId,
         'expense_id': expenseId,
         'tax_name': tax.nameCtrl.text.trim(),
-        'tax_rate': rate,
+        'tax_rate': rate / 100,
         'tax_amount': taxAmount,
         'converted_tax_amt': convertedTaxAmt,
       });
@@ -972,6 +1036,138 @@ class _AddExpensePageState extends State<AddExpensePage> {
         _receiptLocalPath = file.path;
       });
     }
+  }
+
+  // ── AI receipt scan result (populated by the caller) ────────────────────────
+
+  /// Formats a tax rate for display: whole numbers show with no decimal
+  /// point ("6" not "6.00"), and otherwise trailing zeros are trimmed
+  /// ("6.15" not "6.1500"). Capped at 2dp — the `tax_rate` column is
+  /// numeric(5,4) *as a fraction* (0.1234 max), which is exactly 2dp once
+  /// converted to the percentage form this field displays (0.1234 → 12.34).
+  /// Anything past 2dp can never survive the save regardless of how much
+  /// client-side precision this method keeps, so there's no point holding
+  /// more (this used to keep 6dp "for headroom" — headroom that the column
+  /// itself doesn't have).
+  String _formatRate(double value) {
+    var s = value.toStringAsFixed(2);
+    if (s.contains('.')) {
+      s = s.replaceFirst(RegExp(r'0+$'), '');
+      s = s.replaceFirst(RegExp(r'\.$'), '');
+    }
+    return s;
+  }
+
+  /// Prefills fields from a scan completed *before* this page was pushed
+  /// (see [AddExpensePage.initialScan]). Runs during initState, before the
+  /// first build — so, like [_populateFromSeed], it mutates fields directly
+  /// rather than going through setState.
+  void _populateFromScan(ReceiptScanResult r) {
+    _mapScanResultOntoState(r);
+  }
+
+  /// Maps a [ReceiptScanResult] onto the wizard's local state. No setState
+  /// call — this only ever runs from [_populateFromScan] during initState,
+  /// before the first build.
+  ///
+  /// Two subtleties worth knowing:
+  ///  - [ExpenseTaxRow] only stores a percentage `rate`, not a fixed
+  ///    amount — the amount is derived via [_taxAmountFor], always from
+  ///    whatever rate is currently in the field, so `tax_amount` is
+  ///    internally consistent with the stored rate by construction. If
+  ///    Gemini didn't return `tax_rate`, this back-calculates one from
+  ///    `tax_amount ÷ pre-tax subtotal`, capped at 2dp by [_formatRate]
+  ///    (the `tax_rate` DB column can't hold more anyway — see
+  ///    [_formatRate]'s doc). If the receipt's true rate needed more than
+  ///    2dp to land on its exact printed cent value, the saved amount can
+  ///    be a cent off from the receipt; that's an accepted trade-off of
+  ///    the column's precision, not a bug to chase further.
+  ///  - Currency/category are only applied if they're valid values from
+  ///    [kGroupCurrencies]/[kExpenseCategories] — otherwise the existing
+  ///    default is left in place rather than risking a dropdown crash.
+  void _mapScanResultOntoState(ReceiptScanResult r) {
+    if (r.description.isNotEmpty) _descCtrl.text = r.description;
+    if (r.date != null) _date = r.date!;
+
+    final validCurrencies = kGroupCurrencies.map((c) => c.$2).toSet();
+    if (validCurrencies.contains(r.currency)) {
+      _currency = r.currency;
+    }
+    if (kExpenseCategories.contains(r.category)) {
+      _category = r.category;
+    }
+
+    // Pre-tax subtotal — used both to seed the item rows / flat total and
+    // to convert Gemini's absolute tax amounts into this form's % rate.
+    final itemsSubtotal = r.items.isNotEmpty
+        ? r.items.fold<double>(0, (s, i) => s + i.total)
+        : null;
+    final knownTax = r.taxes.fold<double>(0, (s, t) => s + t.taxAmount);
+    final rawBase = r.totalAmount - knownTax + r.discount - r.rounding;
+    final preTaxBase = itemsSubtotal ?? (rawBase < 0 ? 0.0 : rawBase);
+
+    for (final row in _items) {
+      row.dispose();
+    }
+    _items.clear();
+    if (r.items.isNotEmpty) {
+      _useTotal = false;
+      for (final item in r.items) {
+        _items.add(ExpenseItemRow(
+          id: _uuid.v4(),
+          name: item.name,
+          qty: item.quantity % 1 == 0
+              ? item.quantity.toInt().toString()
+              : item.quantity.toStringAsFixed(2),
+          price: item.price.toStringAsFixed(2),
+        ));
+      }
+    } else {
+      _useTotal = true;
+      _totalAmountCtrl.text = preTaxBase.toStringAsFixed(2);
+    }
+
+    for (final row in _taxes) {
+      row.dispose();
+    }
+    _taxes.clear();
+    for (final tax in r.taxes) {
+      final rawRatePercent = tax.taxRate != null
+          ? tax.taxRate! * 100
+          : (preTaxBase > 0 ? (tax.taxAmount / preTaxBase * 100) : 0.0);
+
+      // Sanity clamp: a real combined tax rate on a receipt is never
+      // remotely close to 100%. Without this, two things can blow this
+      // number up — (a) the division above, if preTaxBase ends up small
+      // relative to taxAmount because Gemini's total_amount didn't line
+      // up cleanly with items/discount/rounding, or (b) Gemini returning
+      // tax_rate as a whole percent ("6") instead of the schema's decimal
+      // ("0.06"), which the *100 above then turns into 600. Either one
+      // writes a number into `tax_rate` far beyond that column's numeric
+      // precision — Postgres rejects it with a 22003 (numeric value out
+      // of range), which is what killed the save. Treating an implausible
+      // rate as untrustworthy and zeroing it is safer than writing a
+      // number that's guaranteed to either overflow or silently corrupt
+      // the row.
+      final ratePercent = (rawRatePercent.isFinite &&
+              rawRatePercent >= 0 &&
+              rawRatePercent <= 100)
+          ? rawRatePercent
+          : 0.0;
+
+      _taxes.add(ExpenseTaxRow(
+        id: _uuid.v4(),
+        name: tax.taxType,
+        // 2dp is the most this column can preserve either way — see
+        // _formatRate's doc — while still trimming to display cleanly
+        // ("6" instead of "6.00" when it's a whole number).
+        rate: _formatRate(ratePercent),
+      ));
+    }
+
+    _discountCtrl.text = r.discount.toStringAsFixed(2);
+    _roundingCtrl.text = r.rounding.toStringAsFixed(2);
+    _incomeTaxCategory = r.incomeTaxCategory;
   }
 
   Future<void> _viewReceipt() async {

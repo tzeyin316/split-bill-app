@@ -1,0 +1,62 @@
+import 'dart:convert';
+
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import '../../models/receipt_scan_result_model.dart';
+
+class ReceiptScanException implements Exception {
+  final String message;
+  ReceiptScanException(this.message);
+
+  @override
+  String toString() => message;
+}
+
+/// Calls the `parse-receipt` Edge Function, which proxies the image to
+/// Gemini. The Gemini API key stays server-side — this class never touches
+/// it directly, mirroring how [CurrencyApi] calls a public BNM endpoint
+/// without needing a credential at all.
+class ReceiptScanApi {
+  ReceiptScanApi._();
+
+  static final _client = Supabase.instance.client;
+
+  static Future<ReceiptScanResult> scanReceipt({
+    required List<int> imageBytes,
+    required String mimeType,
+  }) async {
+    try {
+      final base64Image = base64Encode(imageBytes);
+
+      final response = await _client.functions.invoke(
+        'parse-receipt',
+        body: {
+          'image': base64Image,
+          'mimeType': mimeType,
+        },
+      );
+
+      final data = response.data;
+      if (response.status != 200 || data is! Map || data['data'] == null) {
+        final message = (data is Map ? data['error'] as String? : null) ??
+            'Could not read the receipt. Please enter the details manually.';
+        throw ReceiptScanException(message);
+      }
+
+      return ReceiptScanResult.fromJson(
+        Map<String, dynamic>.from(data['data'] as Map),
+      );
+    } on FunctionException catch (e) {
+      final details = e.details;
+      final message = (details is Map ? details['error'] as String? : null) ??
+          'Could not read the receipt. Please enter the details manually.';
+      throw ReceiptScanException(message);
+    } on ReceiptScanException {
+      rethrow;
+    } catch (e) {
+      throw ReceiptScanException(
+        'Something went wrong scanning the receipt. Please enter the details manually.',
+      );
+    }
+  }
+}

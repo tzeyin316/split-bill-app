@@ -5,8 +5,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/currency_api.dart';
+import '../../../data/services/receipt_scan_api.dart';
+import '../../../models/receipt_scan_result_model.dart';
+import '../../tax/controllers/tax_controller.dart';
 import 'expense_sheet.dart';
 import 'expense_detail_page.dart';
+import 'payment_sheet.dart';
 import '../widgets/expense_form_widgets.dart';
 import 'payment_detail_page.dart' show PaymentDetailPage, PaymentDetailArgs;
 
@@ -25,7 +29,6 @@ class GroupActivityTab extends StatefulWidget {
   final String groupName;
   final String baseCurrency;
   final double bottomPadding;
-  final VoidCallback? onAdd;
   final VoidCallback? onDataChanged;
 
   const GroupActivityTab({
@@ -34,7 +37,6 @@ class GroupActivityTab extends StatefulWidget {
     required this.groupName,
     required this.baseCurrency,
     required this.bottomPadding,
-    this.onAdd,
     this.onDataChanged,
   });
 
@@ -47,6 +49,11 @@ class GroupActivityTabState extends State<GroupActivityTab> {
 
   bool _loading = true;
   String? _error;
+
+  // True while a picked receipt image is being sent to Gemini for scanning,
+  // before AddExpensePage is pushed. Shown as an overlay on this tab so the
+  // user isn't dropped onto an empty form while it happens.
+  bool _addingExpense = false;
 
   List<_FeedItem> _feed = [];
 
@@ -287,6 +294,167 @@ class GroupActivityTabState extends State<GroupActivityTab> {
     if (_changed && mounted) await _load();
   }
 
+  // ── Add sheet ────────────────────────────────────────────────────────────────
+
+  void _showAddSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _AddSheet(
+        onExpenseTap: _handleAddExpenseTap,
+        onPaymentTap: _handleAddPaymentTap,
+      ),
+    );
+  }
+
+  /// 'manual' skips straight to a blank form. 'upload'/'camera' pick and
+  /// scan the receipt right here — while still on the activity tab — and
+  /// only push [AddExpensePage] once that's done, already filled in.
+  Future<void> _handleAddExpenseTap(String type) async {
+    Navigator.pop(context); // close the bottom sheet first
+
+    if (type == 'manual') {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AddExpensePage(
+            groupId: widget.groupId,
+            baseCurrency: widget.baseCurrency,
+            entryType: type,
+            onSaved: _onExpenseSaved,
+          ),
+        ),
+      );
+      if (mounted) await _load();
+      return;
+    }
+
+    final picker = ImagePicker();
+    XFile? file;
+    try {
+      file = await picker.pickImage(
+        source: type == 'camera' ? ImageSource.camera : ImageSource.gallery,
+        imageQuality: 85,
+      );
+    } catch (e, st) {
+      // Previously unwrapped — if pickImage threw (permissions, an
+      // unsupported format, a not-yet-downloaded iCloud photo, etc.) this
+      // failed completely silently: no snackbar, stuck on the activity
+      // tab, nothing in the terminal to go on.
+      debugPrint('[group_activity_tab] image pick failed: $e\n$st');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('Could not open the picker. Please try again.')),
+        );
+      }
+      return;
+    }
+    if (file == null || !mounted) {
+      debugPrint('[group_activity_tab] image pick cancelled by user');
+      return; // user cancelled — stay put
+    }
+    // `file` itself is a mutable local, so the null-check above doesn't
+    // stay promoted inside the MaterialPageRoute builder closure below
+    // (the analyzer can't prove it isn't reassigned before that runs).
+    // Binding it to a final here fixes that at the source instead of
+    // sprinkling `!` at each use.
+    final XFile receiptFile = file;
+    debugPrint(
+        '[group_activity_tab] picked receipt image: ${receiptFile.path}');
+
+    ReceiptScanResult? scanResult;
+    setState(() => _addingExpense = true);
+    try {
+      final bytes = await File(receiptFile.path).readAsBytes();
+      debugPrint('[group_activity_tab] image size: ${bytes.length} bytes');
+      final mimeType = _mimeTypeFor(receiptFile.path);
+      debugPrint('[group_activity_tab] detected mimeType: $mimeType '
+          '(extension: ${receiptFile.path.split('.').last})');
+      scanResult = await ReceiptScanApi.scanReceipt(
+        imageBytes: bytes,
+        mimeType: mimeType,
+      );
+      debugPrint('[group_activity_tab] scan succeeded — '
+          'description="${scanResult.description}", '
+          'total=${scanResult.totalAmount}, '
+          'items=${scanResult.items.length}, taxes=${scanResult.taxes.length}');
+    } on ReceiptScanException catch (e) {
+      debugPrint(
+          '[group_activity_tab] scan failed (ReceiptScanException): ${e.message}');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content: Text(e.message), duration: const Duration(seconds: 6)),
+        );
+      }
+    } catch (e, st) {
+      debugPrint('[group_activity_tab] scan failed (unexpected): $e\n$st');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+                'Could not read the receipt. Please enter the details manually.'),
+            duration: Duration(seconds: 6),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _addingExpense = false);
+    }
+    if (!mounted) return;
+
+    debugPrint('[group_activity_tab] navigating to AddExpensePage '
+        '(scanResult: ${scanResult != null ? "present" : "null"})');
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AddExpensePage(
+          groupId: widget.groupId,
+          baseCurrency: widget.baseCurrency,
+          entryType: type,
+          initialReceiptPath: receiptFile.path,
+          initialScan: scanResult,
+          onSaved: _onExpenseSaved,
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
+  void _onExpenseSaved() {
+    _load();
+    widget.onDataChanged?.call();
+    TaxController.instance.load();
+  }
+
+  Future<void> _handleAddPaymentTap() async {
+    Navigator.pop(context); // close the bottom sheet first
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AddPaymentPage(
+          groupId: widget.groupId,
+          baseCurrency: widget.baseCurrency,
+          onSaved: () => _load(),
+        ),
+      ),
+    );
+  }
+
+  String _mimeTypeFor(String path) {
+    final ext = path.split('.').last.toLowerCase();
+    switch (ext) {
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      default:
+        return 'image/jpeg';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Stack(
@@ -431,11 +599,33 @@ class GroupActivityTabState extends State<GroupActivityTab> {
             ],
           ),
         ),
-        if (widget.onAdd != null)
-          Positioned(
-            right: 20,
-            bottom: 16 + 62 + 12 + MediaQuery.of(context).padding.bottom,
-            child: _AddButton(onTap: widget.onAdd!),
+        Positioned(
+          right: 20,
+          bottom: 16 + 62 + 12 + MediaQuery.of(context).padding.bottom,
+          child: _AddButton(onTap: _showAddSheet),
+        ),
+        if (_addingExpense)
+          Positioned.fill(
+            child: Container(
+              color: Colors.grey.shade900.withValues(alpha: 0.85),
+              child: const Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(color: Colors.orange),
+                    SizedBox(height: 16),
+                    Text(
+                      'Reading your receipt…',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
       ],
     );
@@ -888,4 +1078,145 @@ class _AddButton extends StatelessWidget {
       ),
     );
   }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Add Sheet (moved from group_detail_page.dart — only this tab uses it)
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _AddSheet extends StatelessWidget {
+  final ValueChanged<String> onExpenseTap; // 'upload' | 'camera' | 'manual'
+  final VoidCallback onPaymentTap;
+
+  const _AddSheet({required this.onExpenseTap, required this.onPaymentTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Handle
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12, bottom: 4),
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+          ),
+          // Section label
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 12, 20, 4),
+            child: Text('Add Expense',
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary,
+                    letterSpacing: 0.4)),
+          ),
+          _SheetRow(
+            icon: Icons.add_photo_alternate_outlined,
+            label: 'Upload Image',
+            onTap: () => onExpenseTap('upload'),
+          ),
+          const _Divider(),
+          _SheetRow(
+            icon: Icons.camera_alt_outlined,
+            label: 'Take a Photo',
+            onTap: () => onExpenseTap('camera'),
+          ),
+          const _Divider(),
+          _SheetRow(
+            icon: Icons.edit_outlined,
+            label: 'Manual Record',
+            onTap: () => onExpenseTap('manual'),
+          ),
+          // Section label
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
+            child: Text('Add Payment',
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary,
+                    letterSpacing: 0.4)),
+          ),
+          _SheetRow(
+            icon: Icons.edit_outlined,
+            label: 'Record Payment',
+            onTap: onPaymentTap,
+          ),
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+}
+
+class _SheetRow extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _SheetRow(
+      {required this.icon, required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceVariant,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, color: AppColors.textPrimary, size: 19),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Text(label,
+                    style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textPrimary)),
+              ),
+              const Icon(Icons.chevron_right_rounded,
+                  color: AppColors.textHint, size: 20),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Divider extends StatelessWidget {
+  const _Divider();
+  @override
+  Widget build(BuildContext context) => const Divider(
+      height: 1,
+      thickness: 0.8,
+      indent: 20,
+      endIndent: 20,
+      color: AppColors.border);
 }

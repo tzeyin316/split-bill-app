@@ -30,15 +30,17 @@ const kExpenseMonths = [
 // ── Expense categories ────────────────────────────────────────────────────────
 
 const kExpenseCategories = [
-  'Food & Beverages',
-  'Transport & Petrol',
-  'Shopping',
-  'Entertainment',
-  'Groceries',
-  'Utilities',
-  'Medical & Health',
-  'Travel',
-  'Others',
+  "Food & Dining",
+  "Groceries",
+  "Transport",
+  "Accommodation",
+  "Utilities",
+  "Shopping",
+  "Personal & Household",
+  "Medical & Health",
+  "Entertainment",
+  "Gifts & Donations",
+  "Others"
 ];
 
 // ── Currencies ────────────────────────────────────────────────────────────────
