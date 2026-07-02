@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/confirm_delete_dialog.dart';
 import 'group_activity_tab.dart';
 import 'group_home_tab.dart';
 import 'group_analysis_tab.dart';
@@ -101,13 +102,14 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           child: const Row(
             children: [
-              Icon(Icons.exit_to_app_rounded, size: 16, color: AppColors.error),
+              Icon(Icons.exit_to_app_rounded,
+                  size: 16, color: AppColors.textPrimary),
               SizedBox(width: 10),
               Text('Leave Group',
                   style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
-                      color: AppColors.error)),
+                      color: AppColors.textPrimary)),
             ],
           ),
         ),
@@ -139,17 +141,16 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
     );
   }
 
-  void _confirmLeaveGroup() {
-    showDialog(
-      context: context,
-      builder: (_) => _LeaveGroupDialog(
-        groupName: widget.groupName,
-        onConfirm: () async {
-          Navigator.pop(context);
-          await _leaveGroup();
-        },
-      ),
+  Future<void> _confirmLeaveGroup() async {
+    final confirmed = await ConfirmDeleteDialog.show(
+      context,
+      title: 'Leave "${widget.groupName}"?',
+      message:
+          'You will no longer be able to view or add expenses in this group.',
+      confirmLabel: 'Leave',
     );
+
+    if (confirmed) await _leaveGroup();
   }
 
   Future<void> _leaveGroup() async {
@@ -396,108 +397,3 @@ class _FloatingNav extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 
 enum _GroupMenuAction { edit, leave }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Delete group confirmation sheet
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _LeaveGroupDialog extends StatelessWidget {
-  final String groupName;
-  final VoidCallback onConfirm;
-  const _LeaveGroupDialog({required this.groupName, required this.onConfirm});
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 32),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                color: AppColors.error.withValues(alpha: 0.10),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(Icons.exit_to_app_rounded,
-                  color: AppColors.error, size: 24),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Leave "$groupName"?',
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'You will no longer be able to view or add expenses in this group.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                  fontSize: 13, color: AppColors.textSecondary, height: 1.4),
-            ),
-            const SizedBox(height: 24),
-            Row(
-              children: [
-                Expanded(
-                  child: _DialogBtn(
-                    label: 'Cancel',
-                    onTap: () => Navigator.pop(context),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _DialogBtn(
-                    label: 'Leave',
-                    color: AppColors.error,
-                    onTap: onConfirm,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _DialogBtn extends StatelessWidget {
-  final String label;
-  final Color? color;
-  final VoidCallback onTap;
-  const _DialogBtn({required this.label, this.color, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final isSolid = color != null;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: 46,
-        decoration: BoxDecoration(
-          color: isSolid ? color : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-          border:
-              isSolid ? null : Border.all(color: AppColors.border, width: 1),
-        ),
-        alignment: Alignment.center,
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: isSolid ? Colors.white : AppColors.textSecondary,
-          ),
-        ),
-      ),
-    );
-  }
-}

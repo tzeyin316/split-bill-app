@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/expense_utils.dart';
+import '../../../core/widgets/confirm_delete_dialog.dart';
 
 class EditGroupPage extends StatefulWidget {
   final String groupId;
@@ -92,20 +93,20 @@ class _EditGroupPageState extends State<EditGroupPage> {
     });
   }
 
-  void _confirmRemoveExisting(_MemberEntry entry) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _RemoveConfirmSheet(
-        memberName: entry.ctrl.text.trim().isEmpty
-            ? entry.originalName
-            : entry.ctrl.text.trim(),
-        onConfirm: () async {
-          Navigator.pop(context);
-          await _removeExistingMember(entry);
-        },
-      ),
+  Future<void> _confirmRemoveExisting(_MemberEntry entry) async {
+    final memberName = entry.ctrl.text.trim().isEmpty
+        ? entry.originalName
+        : entry.ctrl.text.trim();
+
+    final confirmed = await ConfirmDeleteDialog.show(
+      context,
+      title: 'Remove $memberName?',
+      message: '$memberName will no longer be able to add or be assigned new '
+          'expenses in this group.',
+      confirmLabel: 'Remove',
     );
+
+    if (confirmed) await _removeExistingMember(entry);
   }
 
   Future<void> _removeExistingMember(_MemberEntry entry) async {
@@ -472,104 +473,6 @@ class _MemberEntry {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Remove confirmation sheet
-// ─────────────────────────────────────────────────────────────────────────────
-
-class _RemoveConfirmSheet extends StatelessWidget {
-  final String memberName;
-  final VoidCallback onConfirm;
-  const _RemoveConfirmSheet(
-      {required this.memberName, required this.onConfirm});
-
-  @override
-  Widget build(BuildContext context) {
-    final safeBottom = MediaQuery.of(context).padding.bottom;
-    return Container(
-      margin: EdgeInsets.fromLTRB(12, 0, 12, 12 + safeBottom),
-      decoration: BoxDecoration(
-        color: AppColors.background,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 14),
-            decoration: BoxDecoration(
-              color: const Color(0xFFDEDEDE),
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(20)),
-            ),
-            child: Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-            child: Column(
-              children: [
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: BoxDecoration(
-                    color: AppColors.error.withValues(alpha: 0.10),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(Icons.person_remove_outlined,
-                      color: AppColors.error, size: 24),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  'Remove $memberName?',
-                  style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '$memberName will no longer be able to add or be assigned new expenses in this group.',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                      fontSize: 13, color: AppColors.textSecondary),
-                ),
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _OutlineBtn(
-                        label: 'Cancel',
-                        onTap: () => Navigator.pop(context),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _SolidBtn(
-                        label: 'Remove',
-                        color: AppColors.error,
-                        onTap: onConfirm,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
 // Shared form widgets
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -686,61 +589,6 @@ class _ErrorBanner extends StatelessWidget {
                     fontWeight: FontWeight.w500)),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _OutlineBtn extends StatelessWidget {
-  final String label;
-  final VoidCallback onTap;
-  const _OutlineBtn({required this.label, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: 48,
-        decoration: BoxDecoration(
-          color: AppColors.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border, width: 1),
-        ),
-        alignment: Alignment.center,
-        child: Text(label,
-            style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary)),
-      ),
-    );
-  }
-}
-
-class _SolidBtn extends StatelessWidget {
-  final String label;
-  final Color color;
-  final VoidCallback onTap;
-  const _SolidBtn(
-      {required this.label, required this.color, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        height: 48,
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        alignment: Alignment.center,
-        child: Text(label,
-            style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: Colors.white)),
       ),
     );
   }
