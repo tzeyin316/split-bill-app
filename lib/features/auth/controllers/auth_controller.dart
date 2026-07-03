@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../data/local/local_database.dart';
 import '../../../data/local/session_manager.dart';
+import '../../../data/services/sync_service.dart';
 
 class AuthResult {
   final bool success;
@@ -57,6 +58,9 @@ class AuthController {
       );
 
       await SessionManager.instance.touch();
+      // Pull the user's data into local SQLite right after registration.
+      // Fire-and-forget — don't block the UI waiting for the full pull.
+      SyncService.instance.syncAll();
       return const AuthResult.ok();
     } on AuthException catch (e) {
       return AuthResult.fail(_friendlyAuthError(e.message));
@@ -88,6 +92,9 @@ class AuthController {
       await _syncProfileOnLogin(user);
 
       await SessionManager.instance.touch();
+      // Pull all the user's groups, expenses, payments into local SQLite.
+      // Fire-and-forget — don't block the UI waiting for the full pull.
+      SyncService.instance.syncAll();
       return const AuthResult.ok();
     } on AuthException catch (e) {
       return AuthResult.fail(_friendlyAuthError(e.message));
@@ -117,6 +124,9 @@ class AuthController {
       // through (e.g. no internet). Safe to ignore for local sign-out.
       debugPrint('signOut: server-side revoke failed, continuing locally: $e');
     }
+    // Wipe all local SQLite data so the next user on this device
+    // never sees another user's groups, expenses, or payments.
+    await LocalDatabase.instance.clearAllLocalData();
     await SessionManager.instance.clear();
   }
 

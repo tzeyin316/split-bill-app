@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../data/local/local_database.dart';
+import '../../../data/services/sync_service.dart';
 import '../controllers/group_controller.dart';
 import 'create_group_page.dart';
 import 'group_detail_page.dart';
@@ -29,12 +31,27 @@ class _GroupListPageState extends State<GroupListPage> {
   Future<void> _loadUserName() async {
     final userId = Supabase.instance.client.auth.currentUser?.id;
     if (userId == null) return;
-    final data = await Supabase.instance.client
-        .from('profile')
-        .select('username')
-        .eq('user_id', userId)
-        .single();
-    if (mounted) setState(() => _firstName = data['username'] as String? ?? '');
+
+    // 1. Local cache first — instant and works offline.
+    final cached = await LocalDatabase.instance.getProfile(userId);
+    if (cached != null && (cached['username'] as String?)?.isNotEmpty == true) {
+      if (mounted) setState(() => _firstName = cached['username'] as String);
+      return;
+    }
+
+    // 2. Fallback to Supabase if not yet cached.
+    try {
+      final data = await Supabase.instance.client
+          .from('profile')
+          .select('username')
+          .eq('user_id', userId)
+          .single();
+      if (mounted) {
+        setState(() => _firstName = data['username'] as String? ?? '');
+      }
+    } catch (_) {
+      // No network and nothing cached yet — leave _firstName empty.
+    }
   }
 
   Future<void> _loadGroups() async {
@@ -91,7 +108,10 @@ class _GroupListPageState extends State<GroupListPage> {
                         : RefreshIndicator(
                             color: AppColors.primary,
                             backgroundColor: AppColors.surface,
-                            onRefresh: _loadGroups,
+                            onRefresh: () async {
+                              await SyncService.instance.syncAll();
+                              await _loadGroups();
+                            },
                             child: ListView.separated(
                               padding:
                                   const EdgeInsets.fromLTRB(20, 16, 20, 100),

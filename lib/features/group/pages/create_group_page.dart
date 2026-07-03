@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/expense_utils.dart';
+import '../../../data/local/local_database.dart';
 import '../controllers/group_controller.dart';
 
 class CreateGroupPage extends StatefulWidget {
@@ -27,22 +28,29 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
   }
 
   Future<void> _setupInitialCurrentUser() async {
-    final client = Supabase.instance.client;
-    final userId = client.auth.currentUser?.id ?? '';
+    final userId = Supabase.instance.client.auth.currentUser?.id ?? '';
     String initialName = 'Me';
 
     if (userId.isNotEmpty) {
-      try {
-        final row = await client
-            .from('profile')
-            .select('username')
-            .eq('user_id', userId)
-            .maybeSingle();
-        if (row != null && row['username'] != null) {
-          initialName = row['username'] as String;
+      // 1. Try the local cache first — works offline.
+      final cached = await LocalDatabase.instance.getProfile(userId);
+      if (cached != null &&
+          (cached['username'] as String?)?.isNotEmpty == true) {
+        initialName = cached['username'] as String;
+      } else {
+        // 2. Fall back to Supabase if not yet cached.
+        try {
+          final row = await Supabase.instance.client
+              .from('profile')
+              .select('username')
+              .eq('user_id', userId)
+              .maybeSingle();
+          if (row != null && (row['username'] as String?)?.isNotEmpty == true) {
+            initialName = row['username'] as String;
+          }
+        } catch (_) {
+          // No network — stay with 'Me'.
         }
-      } catch (_) {
-        // Fall back to 'Me' if the profile fetch fails
       }
     }
 

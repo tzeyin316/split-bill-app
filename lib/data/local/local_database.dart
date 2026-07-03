@@ -1,10 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 import '../../core/constants/app_constants.dart';
 
-// Currency list must match db_init_code.sql exactly.
-// NOTE: 'MYR' is intentionally included here for local use but is NOT in the
-// Supabase CHECK constraint — do not pass 'MYR' in Supabase inserts.
+// Currency list matches the Supabase CHECK constraint exactly, including MYR.
 const _kCurrencyCheck =
     "currency IN ('MYR','USD','EUR','GBP','SGD','CHF','CAD','AUD','BND','CNY',"
     "'JPY','KRW','THB','IDR','VND','HKD','TWD','INR','PHP',"
@@ -38,6 +37,16 @@ class LocalDatabase {
     // Enable FK enforcement for this connection too
     await db.execute('PRAGMA foreign_keys = ON');
 
+    // ── Sync columns ────────────────────────────────────────────────────────
+    // Every table that can be created offline carries two local-only columns
+    // that never exist in Supabase:
+    //   synced      0 = not yet pushed to Supabase, 1 = pushed successfully
+    //   sync_error  NULL normally; set to a short message if a push failed,
+    //               cleared again on the next successful push. Lets the UI
+    //               distinguish "still pending" from "actually stuck".
+    // profile/group/member also carry `synced`; only the write tables that
+    // can fail a push carry `sync_error`.
+
     // ── profile ────────────────────────────────────────────────────────────
     await db.execute('''
       CREATE TABLE IF NOT EXISTS profile (
@@ -45,12 +54,12 @@ class LocalDatabase {
         username   TEXT NOT NULL,
         email      TEXT,
         created_at TEXT NOT NULL,
-        synced_db  INTEGER NOT NULL DEFAULT 0
+        synced     INTEGER NOT NULL DEFAULT 0
       )
     ''');
 
     // ── group ──────────────────────────────────────────────────────────────
-    // base_currency CHECK mirrors Supabase but also includes MYR for local use.
+    // base_currency CHECK mirrors the Supabase constraint exactly (MYR included).
     await db.execute('''
       CREATE TABLE IF NOT EXISTS "group" (
         group_id      TEXT PRIMARY KEY,
@@ -65,7 +74,8 @@ class LocalDatabase {
                       )),
         created_by    TEXT REFERENCES profile(user_id) ON DELETE SET NULL,
         created_at    TEXT NOT NULL DEFAULT (datetime('now')),
-        synced_db     INTEGER NOT NULL DEFAULT 0
+        synced        INTEGER NOT NULL DEFAULT 0,
+        sync_error    TEXT
       )
     ''');
 
@@ -80,13 +90,15 @@ class LocalDatabase {
         display_name TEXT,
         status       TEXT NOT NULL DEFAULT 'active'
                      CHECK (status IN ('active', 'left', 'pending')),
-        synced_db    INTEGER NOT NULL DEFAULT 0,
+        synced       INTEGER NOT NULL DEFAULT 0,
+        sync_error   TEXT,
         UNIQUE (user_id, group_id)
       )
     ''');
 
     // ── expense ────────────────────────────────────────────────────────────
-    // currency CHECK and split_method CHECK mirror Supabase exactly
+    // currency CHECK and split_method CHECK mirror Supabase exactly.
+    // discount/rounding added to match Supabase (written by expense_sheet).
     await db.execute('''
       CREATE TABLE IF NOT EXISTS expense (
         expense_id          TEXT PRIMARY KEY,
@@ -102,8 +114,14 @@ class LocalDatabase {
         paid_by               TEXT REFERENCES member(member_id) ON DELETE RESTRICT,
         income_tax_member_id  TEXT REFERENCES member(member_id) ON DELETE SET NULL,
         income_tax_category TEXT DEFAULT NULL,
+        exchange_rate       REAL NOT NULL DEFAULT 1.0,
+        discount            REAL NOT NULL DEFAULT 0,
+        rounding            REAL NOT NULL DEFAULT 0,
+        myr_amount          REAL NOT NULL DEFAULT 0,
+        description         TEXT NOT NULL DEFAULT '',
         created_at          TEXT NOT NULL DEFAULT (datetime('now')),
-        synced_db           INTEGER NOT NULL DEFAULT 0
+        synced              INTEGER NOT NULL DEFAULT 0,
+        sync_error          TEXT
       )
     ''');
 
@@ -116,7 +134,8 @@ class LocalDatabase {
         tax_rate   REAL NOT NULL,
         tax_amount REAL NOT NULL,
         converted_tax_amt    REAL NOT NULL,
-        synced_db  INTEGER NOT NULL DEFAULT 0
+        synced     INTEGER NOT NULL DEFAULT 0,
+        sync_error TEXT
       )
     ''');
 
@@ -129,7 +148,8 @@ class LocalDatabase {
         creditor_id TEXT NOT NULL REFERENCES member(member_id) ON DELETE RESTRICT,
         amount_owed REAL NOT NULL,
         converted_amt_owed    REAL NOT NULL,
-        synced_db   INTEGER NOT NULL DEFAULT 0
+        synced      INTEGER NOT NULL DEFAULT 0,
+        sync_error  TEXT
       )
     ''');
 
@@ -142,7 +162,22 @@ class LocalDatabase {
         quantity   INTEGER NOT NULL DEFAULT 1,
         unit_price REAL NOT NULL,
         converted_price REAL NOT NULL,
-        synced_db  INTEGER NOT NULL DEFAULT 0
+        synced     INTEGER NOT NULL DEFAULT 0,
+        sync_error TEXT
+      )
+    ''');
+
+    // ── item_assignment ────────────────────────────────────────────────────
+    // Composite PK (item_id, member_id) mirrors Supabase. quantity_assigned
+    // has a CHECK (> 0) matching the remote constraint.
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS item_assignment (
+        item_id           TEXT NOT NULL REFERENCES item(item_id) ON DELETE CASCADE,
+        member_id         TEXT NOT NULL REFERENCES member(member_id) ON DELETE RESTRICT,
+        quantity_assigned REAL NOT NULL CHECK (quantity_assigned > 0),
+        synced            INTEGER NOT NULL DEFAULT 0,
+        sync_error        TEXT,
+        PRIMARY KEY (item_id, member_id)
       )
     ''');
 
@@ -153,13 +188,14 @@ class LocalDatabase {
         expense_id  TEXT NOT NULL REFERENCES expense(expense_id) ON DELETE CASCADE,
         local_path  TEXT,
         online_path TEXT,
-        synced_db   INTEGER NOT NULL DEFAULT 0
+        synced      INTEGER NOT NULL DEFAULT 0,
+        sync_error  TEXT
       )
     ''');
 
     // ── payment ────────────────────────────────────────────────────────────
-    // from_user_id / to_user_id reference member (not profile) — matches Supabase
-    // CHECK (from_user_id <> to_user_id) mirrors Supabase table-level check
+    // from_member_id / to_member_id reference member (not profile) — matches
+    // Supabase. CHECK (from != to) mirrors the Supabase table-level check.
     await db.execute('''
       CREATE TABLE IF NOT EXISTS payment (
         payment_id   TEXT PRIMARY KEY,
@@ -173,8 +209,25 @@ class LocalDatabase {
                      CHECK ($_kCurrencyCheck),
         exchange_rate REAL NOT NULL DEFAULT 1.0,
         payment_date TEXT NOT NULL DEFAULT (datetime('now')),
-        synced_db    INTEGER NOT NULL DEFAULT 0,
+        synced       INTEGER NOT NULL DEFAULT 0,
+        sync_error   TEXT,
         CHECK (from_member_id != to_member_id)
+      )
+    ''');
+
+    // ── currency_rate_cache ────────────────────────────────────────────────
+    // Local-only. Not in Supabase. Stores the last successfully fetched BNM
+    // rate per (currency_code, base_currency, date) so an offline expense can
+    // prefill a plausible rate. Manual entry remains the fallback when there's
+    // no cached rate.
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS currency_rate_cache (
+        currency_code TEXT NOT NULL,
+        base_currency TEXT NOT NULL,
+        date          TEXT NOT NULL,
+        rate          REAL NOT NULL,
+        fetched_at    TEXT NOT NULL,
+        PRIMARY KEY (currency_code, base_currency, date)
       )
     ''');
   }
@@ -187,8 +240,10 @@ class LocalDatabase {
 
     // Drop in reverse FK dependency order
     for (final table in [
+      'currency_rate_cache',
       'payment',
       'receipt',
+      'item_assignment',
       'item',
       'split',
       'tax',
@@ -220,7 +275,7 @@ class LocalDatabase {
         'username': username,
         'email': email,
         'created_at': createdAt,
-        'synced_db': 1,
+        'synced': 1,
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
@@ -240,17 +295,10 @@ class LocalDatabase {
         'username': username,
         'email': email,
         'created_at': createdAt,
-        'synced_db': 1,
+        'synced': 1,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
-  }
-
-  Future<Map<String, dynamic>?> getProfile(String userId) async {
-    final db = await database;
-    final rows = await db.query('profile',
-        where: 'user_id = ?', whereArgs: [userId], limit: 1);
-    return rows.isEmpty ? null : rows.first;
   }
 
   // ── Group ─────────────────────────────────────────────────────────────────
@@ -273,7 +321,7 @@ class LocalDatabase {
         'base_currency': baseCurrency,
         'created_by': createdBy,
         'created_at': createdAt,
-        'synced_db': 0,
+        'synced': 0,
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
@@ -281,19 +329,8 @@ class LocalDatabase {
 
   Future<void> markGroupSynced(String groupId) async {
     final db = await database;
-    await db.update('"group"', {'synced_db': 1},
+    await db.update('"group"', {'synced': 1},
         where: 'group_id = ?', whereArgs: [groupId]);
-  }
-
-  Future<List<Map<String, dynamic>>> getGroupsByUser(String userId) async {
-    final db = await database;
-    final rows = await db.rawQuery('''
-      SELECT g.* FROM "group" g
-      INNER JOIN member m ON m.group_id = g.group_id
-      WHERE m.user_id = ?
-      ORDER BY g.created_at DESC
-    ''', [userId]);
-    return rows;
   }
 
   Future<void> insertGroupSynced({
@@ -314,7 +351,7 @@ class LocalDatabase {
         'base_currency': baseCurrency,
         'created_by': createdBy,
         'created_at': createdAt,
-        'synced_db': 1,
+        'synced': 1,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -337,7 +374,7 @@ class LocalDatabase {
         'group_id': groupId,
         'display_name': displayName,
         'status': 'active',
-        'synced_db': 0,
+        'synced': 0,
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
@@ -345,7 +382,7 @@ class LocalDatabase {
 
   Future<void> markMemberSynced(String memberId) async {
     final db = await database;
-    await db.update('member', {'synced_db': 1},
+    await db.update('member', {'synced': 1},
         where: 'member_id = ?', whereArgs: [memberId]);
   }
 
@@ -354,16 +391,8 @@ class LocalDatabase {
     required String userId,
   }) async {
     final db = await database;
-    await db.update('member', {'user_id': userId, 'synced_db': 0},
+    await db.update('member', {'user_id': userId, 'synced': 0},
         where: 'member_id = ?', whereArgs: [memberId]);
-  }
-
-  Future<List<Map<String, dynamic>>> getMembersByGroup(String groupId) async {
-    final db = await database;
-    return db.query('member',
-        where: 'group_id = ? AND status = ?',
-        whereArgs: [groupId, 'active'],
-        orderBy: 'display_name ASC');
   }
 
   Future<void> insertMemberSynced({
@@ -381,7 +410,7 @@ class LocalDatabase {
         'group_id': groupId,
         'display_name': displayName,
         'status': 'active',
-        'synced_db': 1,
+        'synced': 1,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -417,7 +446,7 @@ class LocalDatabase {
         'paid_by': paidBy,
         'income_tax_member_id': incomeTaxMemberId,
         'income_tax_category': incomeTaxCategory,
-        'synced_db': 0,
+        'synced': 0,
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
@@ -425,7 +454,7 @@ class LocalDatabase {
 
   Future<void> markExpenseSynced(String expenseId) async {
     final db = await database;
-    await db.update('expense', {'synced_db': 1},
+    await db.update('expense', {'synced': 1},
         where: 'expense_id = ?', whereArgs: [expenseId]);
   }
 
@@ -449,7 +478,7 @@ class LocalDatabase {
         'quantity': quantity,
         'unit_price': unitPrice,
         'converted_price': convertedPrice,
-        'synced_db': 0,
+        'synced': 0,
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
@@ -475,7 +504,7 @@ class LocalDatabase {
         'tax_rate': taxRate,
         'tax_amount': taxAmount,
         'converted_tax_amt': convertedTaxAmt,
-        'synced_db': 0,
+        'synced': 0,
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
@@ -501,7 +530,7 @@ class LocalDatabase {
         'creditor_id': creditorId,
         'amount_owed': amountOwed,
         'converted_amt_owed': convertedAmtOwed,
-        'synced_db': 0,
+        'synced': 0,
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
@@ -523,7 +552,7 @@ class LocalDatabase {
         'expense_id': expenseId,
         'local_path': localPath,
         'online_path': onlinePath,
-        'synced_db': onlinePath != null ? 1 : 0,
+        'synced': onlinePath != null ? 1 : 0,
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
     );
@@ -536,10 +565,345 @@ class LocalDatabase {
     final db = await database;
     await db.update(
       'receipt',
-      {'online_path': onlinePath, 'synced_db': 1},
+      {'online_path': onlinePath, 'synced': 1},
       where: 'receipt_id = ?',
       whereArgs: [receiptId],
     );
+  }
+
+  // ══════════════════════════════════════════════════════════════════════════
+  // Generic offline-sync API
+  //
+  // The typed insertX methods above are the original, hand-written ones. The
+  // methods below are the generic surface the repositories and SyncService use
+  // for the offline-write feature: write a whole row map (from a model's
+  // toMap()), flip sync state after a push, and read what still needs syncing.
+  //
+  // A note on the two id columns: every table's primary-key column differs
+  // (expense_id, payment_id, split_id, …), and item_assignment has a composite
+  // key. Callers pass the id column name(s) explicitly so these stay generic.
+  // ══════════════════════════════════════════════════════════════════════════
+
+  /// Column that carries the primary key for each table, used by the generic
+  /// mark/prune helpers. item_assignment is composite and handled separately.
+  static const Map<String, String> _pkColumn = {
+    'expense': 'expense_id',
+    'split': 'split_id',
+    'item': 'item_id',
+    'tax': 'tax_id',
+    'receipt': 'receipt_id',
+    'payment': 'payment_id',
+    '"group"': 'group_id',
+    'member': 'member_id',
+  };
+
+  /// SQLite-safe table name (group is a reserved word).
+  String _q(String table) => table == 'group' ? '"group"' : table;
+
+  // ── Local write (offline create) ───────────────────────────────────────────
+
+  /// Inserts a locally-created row with synced = 0. [values] should be the
+  /// model's toMap() (Supabase-shaped column names). Any sync columns already
+  /// present are overwritten to the not-yet-synced state.
+  ///
+  /// Uses INSERT OR IGNORE so re-inserting the same PK (e.g. a double-tap) is a
+  /// no-op rather than an error.
+  Future<void> insertLocal(String table, Map<String, dynamic> values) async {
+    final db = await database;
+    await db.insert(
+      _q(table),
+      {...values, 'synced': 0, 'sync_error': null},
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+  }
+
+  /// Upserts a row that is known to be in sync with Supabase (pull path).
+  /// synced = 1, sync_error cleared. Overwrites any existing local copy.
+  Future<void> upsertSynced(String table, Map<String, dynamic> values) async {
+    final db = await database;
+    await db.insert(
+      _q(table),
+      {...values, 'synced': 1, 'sync_error': null},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  // ── Post-push status ───────────────────────────────────────────────────────
+
+  /// Marks a single row synced = 1 and clears any prior error.
+  Future<void> markSynced(String table, String id) async {
+    final db = await database;
+    final pk = _pkColumn[_q(table)];
+    if (pk == null) return;
+    await db.update(
+      _q(table),
+      {'synced': 1, 'sync_error': null},
+      where: '$pk = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// Records a failed push for a row: leaves synced = 0, stores a short message.
+  Future<void> setSyncError(String table, String id, String message) async {
+    final db = await database;
+    final pk = _pkColumn[_q(table)];
+    if (pk == null) return;
+    await db.update(
+      _q(table),
+      {'sync_error': message},
+      where: '$pk = ?',
+      whereArgs: [id],
+    );
+  }
+
+  /// item_assignment variant (composite key).
+  Future<void> markAssignmentSynced(String itemId, String memberId) async {
+    final db = await database;
+    await db.update(
+      'item_assignment',
+      {'synced': 1, 'sync_error': null},
+      where: 'item_id = ? AND member_id = ?',
+      whereArgs: [itemId, memberId],
+    );
+  }
+
+  Future<void> setAssignmentSyncError(
+      String itemId, String memberId, String message) async {
+    final db = await database;
+    await db.update(
+      'item_assignment',
+      {'sync_error': message},
+      where: 'item_id = ? AND member_id = ?',
+      whereArgs: [itemId, memberId],
+    );
+  }
+
+  // ── Push-side reads ────────────────────────────────────────────────────────
+
+  /// All rows in [table] not yet pushed to Supabase. The SyncService drains
+  /// these in FK-dependency order.
+  Future<List<Map<String, dynamic>>> getUnsynced(String table) async {
+    final db = await database;
+    return db.query(_q(table), where: 'synced = 0');
+  }
+
+  /// Unsynced child rows for a specific parent expense, in push order. Used so
+  /// a child is only pushed once its parent expense has synced.
+  Future<List<Map<String, dynamic>>> getUnsyncedByExpense(
+      String table, String expenseId) async {
+    final db = await database;
+    return db.query(_q(table),
+        where: 'synced = 0 AND expense_id = ?', whereArgs: [expenseId]);
+  }
+
+  // ── Local-first reads ──────────────────────────────────────────────────────
+
+  /// Returns all groups the user is an active member of, sorted newest first.
+  /// Includes both synced (pulled from Supabase) and unsynced (offline-created)
+  /// groups, so the list is always complete regardless of connectivity.
+  Future<List<Map<String, dynamic>>> getGroupsByUser(String userId) async {
+    final db = await database;
+    // JOIN member → group to resolve only groups this user belongs to,
+    // filtering to active membership. Returns group columns + member_id for
+    // the caller's convenience (mirrors what group_list_page needs).
+    final rows = await db.rawQuery('''
+      SELECT g.group_id, g.group_name, g.group_code,
+             g.base_currency, g.created_by, g.created_at,
+             g.synced, g.sync_error
+      FROM   "group" g
+      INNER JOIN member m ON m.group_id = g.group_id
+      WHERE  m.user_id  = ?
+        AND  m.status   = 'active'
+      ORDER  BY g.created_at DESC
+    ''', [userId]);
+    return rows;
+  }
+
+  /// Returns all active members for a group, sorted by display_name.
+  /// Used by payment/expense sheets to populate pickers offline.
+  Future<List<Map<String, dynamic>>> getMembersByGroup(String groupId) async {
+    final db = await database;
+    return db.query(
+      'member',
+      where: 'group_id = ? AND status = ?',
+      whereArgs: [groupId, 'active'],
+      orderBy: 'display_name ASC',
+    );
+  }
+
+  /// Returns the locally cached profile row for [userId], or null if not yet
+  /// cached (e.g. first launch before login completes).
+  Future<Map<String, dynamic>?> getProfile(String userId) async {
+    final db = await database;
+    final rows = await db.query(
+      'profile',
+      where: 'user_id = ?',
+      whereArgs: [userId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  Future<List<Map<String, dynamic>>> getExpensesByGroup(String groupId) async {
+    final db = await database;
+    return db.query('expense',
+        where: 'group_id = ?', whereArgs: [groupId], orderBy: 'date DESC');
+  }
+
+  Future<List<Map<String, dynamic>>> getPaymentsByGroup(String groupId) async {
+    final db = await database;
+    return db.query('payment',
+        where: 'group_id = ?',
+        whereArgs: [groupId],
+        orderBy: 'payment_date DESC');
+  }
+
+  Future<List<Map<String, dynamic>>> getSplitsByExpense(
+      String expenseId) async {
+    final db = await database;
+    return db.query('split', where: 'expense_id = ?', whereArgs: [expenseId]);
+  }
+
+  Future<List<Map<String, dynamic>>> getItemsByExpense(String expenseId) async {
+    final db = await database;
+    return db.query('item', where: 'expense_id = ?', whereArgs: [expenseId]);
+  }
+
+  Future<List<Map<String, dynamic>>> getTaxesByExpense(String expenseId) async {
+    final db = await database;
+    return db.query('tax', where: 'expense_id = ?', whereArgs: [expenseId]);
+  }
+
+  Future<List<Map<String, dynamic>>> getReceiptByExpense(
+      String expenseId) async {
+    final db = await database;
+    return db.query('receipt', where: 'expense_id = ?', whereArgs: [expenseId]);
+  }
+
+  Future<List<Map<String, dynamic>>> getAssignmentsByItems(
+      List<String> itemIds) async {
+    if (itemIds.isEmpty) return [];
+    final db = await database;
+    final placeholders = List.filled(itemIds.length, '?').join(',');
+    return db.query('item_assignment',
+        where: 'item_id IN ($placeholders)', whereArgs: itemIds);
+  }
+
+  // ── Item assignment write ──────────────────────────────────────────────────
+
+  Future<void> insertAssignmentLocal(Map<String, dynamic> values) async {
+    final db = await database;
+    await db.insert(
+      'item_assignment',
+      {...values, 'synced': 0, 'sync_error': null},
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+  }
+
+  Future<void> upsertAssignmentSynced(Map<String, dynamic> values) async {
+    final db = await database;
+    await db.insert(
+      'item_assignment',
+      {...values, 'synced': 1, 'sync_error': null},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  // ── Pull-side reconciliation ───────────────────────────────────────────────
+
+  /// Deletes local rows for [table] scoped to [groupId] that are already
+  /// synced (synced = 1) but whose id is NOT in [remoteIds] — i.e. rows another
+  /// member deleted remotely while we were away.
+  ///
+  /// CRITICAL: only ever touches synced = 1 rows, so a locally-created row that
+  /// hasn't been pushed yet (synced = 0) is never deleted by reconciliation.
+  Future<void> pruneStaleRows(String table, String groupColumn, String groupId,
+      List<String> remoteIds) async {
+    final db = await database;
+    final pk = _pkColumn[_q(table)];
+    if (pk == null) return;
+
+    if (remoteIds.isEmpty) {
+      await db.delete(
+        _q(table),
+        where: 'synced = 1 AND $groupColumn = ?',
+        whereArgs: [groupId],
+      );
+      return;
+    }
+
+    final placeholders = List.filled(remoteIds.length, '?').join(',');
+    await db.delete(
+      _q(table),
+      where: 'synced = 1 AND $groupColumn = ? AND $pk NOT IN ($placeholders)',
+      whereArgs: [groupId, ...remoteIds],
+    );
+  }
+
+  // ── Currency rate cache ────────────────────────────────────────────────────
+
+  Future<void> cacheRate({
+    required String currencyCode,
+    required String baseCurrency,
+    required String date,
+    required double rate,
+  }) async {
+    final db = await database;
+    await db.insert(
+      'currency_rate_cache',
+      {
+        'currency_code': currencyCode,
+        'base_currency': baseCurrency,
+        'date': date,
+        'rate': rate,
+        'fetched_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Returns the cached rate for the given pair/date, or null if none.
+  Future<double?> getCachedRate({
+    required String currencyCode,
+    required String baseCurrency,
+    required String date,
+  }) async {
+    final db = await database;
+    final rows = await db.query(
+      'currency_rate_cache',
+      columns: ['rate'],
+      where: 'currency_code = ? AND base_currency = ? AND date = ?',
+      whereArgs: [currencyCode, baseCurrency, date],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return (rows.first['rate'] as num).toDouble();
+  }
+
+  /// Wipes all user data from local SQLite. Call on sign out so a subsequent
+  /// user on the same device never sees another user's records.
+  /// Deletes in reverse FK order so no constraint violations occur.
+  /// The currency_rate_cache is intentionally kept — it contains no personal
+  /// data and is useful to the next user immediately on login.
+  Future<void> clearAllLocalData() async {
+    final db = await database;
+    await db.transaction((txn) async {
+      for (final table in [
+        'item_assignment',
+        'receipt',
+        'tax',
+        'split',
+        'item',
+        'payment',
+        'expense',
+        'member',
+        '"group"',
+        'profile',
+      ]) {
+        await txn.delete(table);
+      }
+    });
+    debugPrint('[LocalDatabase] all local user data cleared');
   }
 
   Future<void> close() async {

@@ -5,6 +5,7 @@ import '../constants/app_constants.dart';
 import '../../features/auth/pages/auth_page.dart';
 import '../../features/home/pages/home_page.dart';
 import '../../data/local/session_manager.dart';
+import '../../data/services/sync_service.dart';
 
 class AppRouter {
   AppRouter._();
@@ -51,6 +52,11 @@ class AppRouter {
 
       // Already logged in → skip auth pages.
       if (goingToAuth) return AppConstants.routeHome;
+
+      // Session is valid — kick off a background sync so local SQLite is
+      // populated on every app open, including when the session is restored
+      // without the user needing to log in again.
+      SyncService.instance.syncAll();
     } else {
       // Not logged in → force to login.
       if (!goingToAuth) return AppConstants.routeLogin;

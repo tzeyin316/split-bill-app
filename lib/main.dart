@@ -5,6 +5,7 @@ import 'core/constants/app_constants.dart';
 import 'core/router/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'data/local/local_database.dart';
+import 'data/services/sync_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,6 +26,12 @@ Future<void> main() async {
 
   // Warm up the local SQLite database (creates tables if first launch).
   await LocalDatabase.instance.database;
+
+  // Start the sync engine — registers the connectivity listener so
+  // mid-session reconnects automatically trigger a push+pull.
+  // The actual first sync runs from app_router.dart once the session
+  // is confirmed restored (the earliest point currentUser is non-null).
+  SyncService.instance.init();
 
   runApp(const KongsiLahApp());
 }
