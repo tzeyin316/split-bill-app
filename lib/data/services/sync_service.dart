@@ -29,7 +29,12 @@ class SyncService {
   SupabaseClient get _client => Supabase.instance.client;
   static const _uuid = Uuid();
 
-  bool _syncing = false;
+  // Shared by any concurrent caller instead of a bare bool guard — a bool
+  // would let a second caller's `await syncAll()` resolve instantly as a
+  // false "success" while the real sync (e.g. the router's background
+  // fire-and-forget one on login) is still running. Sharing the Future lets
+  // that second caller genuinely wait for the same sync to finish.
+  Future<void>? _inFlightSync;
 
   // ── Init ───────────────────────────────────────────────────────────────────
 
@@ -50,11 +55,32 @@ class SyncService {
 
   /// Push all pending local rows then pull fresh data for all user groups.
   /// Concurrent calls are collapsed — only one sync runs at a time.
-  Future<void> syncAll() async {
+  Future<void> syncAll() {
     final userId = _client.auth.currentUser?.id;
-    if (userId == null) return;
-    if (_syncing) return;
-    _syncing = true;
+    if (userId == null) return Future.value();
+
+    final existing = _inFlightSync;
+    if (existing != null) return existing;
+
+    final future = _runSyncAll(userId);
+    _inFlightSync = future;
+    future.whenComplete(() => _inFlightSync = null);
+    return future;
+  }
+
+  Future<void> _runSyncAll(String userId) async {
+    // One cheap, local check instead of letting every push/pull call inside
+    // _push()/_pull() attempt the network and individually fail — offline,
+    // that's a dozen-plus sequential socket timeouts before syncAll() even
+    // returns. This is the same "online" signal already used by the
+    // connectivity-restored listener below, just checked once up front.
+    final results = await Connectivity().checkConnectivity();
+    final online = results.any((r) => r != ConnectivityResult.none);
+    if (!online) {
+      debugPrint('[SyncService] sync skipped — offline');
+      return;
+    }
+
     try {
       debugPrint('[SyncService] ── sync start ──');
       await _push();
@@ -62,8 +88,6 @@ class SyncService {
       debugPrint('[SyncService] ── sync complete ──');
     } catch (e) {
       debugPrint('[SyncService] sync error: $e');
-    } finally {
-      _syncing = false;
     }
   }
 
@@ -96,10 +120,28 @@ class SyncService {
   // ══════════════════════════════════════════════════════════════════════════
 
   Future<void> _push() async {
+    await _pushProfile();
     await _pushGroups();
     await _pushMembers();
     await _pushExpensesWithChildren();
     await _pushPayments();
+  }
+
+  Future<void> _pushProfile() async {
+    final rows = await _db.getUnsynced('profile');
+    for (final row in rows) {
+      final id = row['user_id'] as String;
+      try {
+        // Only username is user-editable; email/created_at are never pushed.
+        await _client
+            .from('profile')
+            .update({'username': row['username']}).eq('user_id', id);
+        await _db.markSynced('profile', id);
+      } catch (e) {
+        await _db.setSyncError('profile', id, _short(e));
+        debugPrint('[SyncService] profile push failed ($id): $e');
+      }
+    }
   }
 
   Future<void> _pushGroups() async {
@@ -311,7 +353,7 @@ class SyncService {
         r['created_by'] = null;
         await _db.upsertSynced('group', r);
       }
-      await _pruneByIds('"group"', 'group_id', remoteIds);
+      await _pruneByIds('"group"', 'group_id', groupIds, remoteIds);
     } catch (e) {
       debugPrint('[SyncService] groups pull failed: $e');
       if (throwOnError) rethrow;
@@ -558,18 +600,37 @@ class SyncService {
     return copy;
   }
 
-  Future<void> _pruneByIds(
-      String table, String pkCol, List<String> remoteIds) async {
+  /// Deletes local rows in [table] (synced = 1 only) that were part of this
+  /// sync's [attemptedIds] but did not come back in [remoteIds].
+  ///
+  /// CRITICAL: scoped to [attemptedIds] — never touches rows outside the set
+  /// this pull actually queried. A thin/partial/empty remote response (e.g.
+  /// an RLS policy gap, transient error) can therefore only affect the ids
+  /// we intended to sync, not the entire table. This mirrors the safety
+  /// guarantee pruneStaleRows gives every other table via its groupColumn
+  /// scoping — "group" needed its own version since it has no parent
+  /// groupColumn to scope by.
+  Future<void> _pruneByIds(String table, String pkCol,
+      List<String> attemptedIds, List<String> remoteIds) async {
+    if (attemptedIds.isEmpty) return;
     final db = await _db.database;
+    final phAttempted = List.filled(attemptedIds.length, '?').join(',');
+
     if (remoteIds.isEmpty) {
-      await db.delete(table, where: 'synced = 1');
+      await db.delete(
+        table,
+        where: 'synced = 1 AND $pkCol IN ($phAttempted)',
+        whereArgs: attemptedIds,
+      );
       return;
     }
-    final ph = List.filled(remoteIds.length, '?').join(',');
+
+    final phRemote = List.filled(remoteIds.length, '?').join(',');
     await db.delete(
       table,
-      where: 'synced = 1 AND $pkCol NOT IN ($ph)',
-      whereArgs: remoteIds,
+      where:
+          'synced = 1 AND $pkCol IN ($phAttempted) AND $pkCol NOT IN ($phRemote)',
+      whereArgs: [...attemptedIds, ...remoteIds],
     );
   }
 

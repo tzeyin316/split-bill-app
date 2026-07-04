@@ -48,13 +48,17 @@ class LocalDatabase {
     // can fail a push carry `sync_error`.
 
     // ── profile ────────────────────────────────────────────────────────────
+    // sync_error is local-only (like every other write table) so a failed
+    // username push can be recorded without breaking the pull's upsertSynced
+    // call, which always writes synced + sync_error together.
     await db.execute('''
       CREATE TABLE IF NOT EXISTS profile (
         user_id    TEXT PRIMARY KEY,
         username   TEXT NOT NULL,
         email      TEXT,
         created_at TEXT NOT NULL,
-        synced     INTEGER NOT NULL DEFAULT 0
+        synced     INTEGER NOT NULL DEFAULT 0,
+        sync_error TEXT
       )
     ''');
 
@@ -301,6 +305,38 @@ class LocalDatabase {
     );
   }
 
+  /// Called after the username was updated in Supabase successfully.
+  /// Marks the row synced = 1 and clears any prior sync_error.
+  Future<void> updateProfileUsernameSynced({
+    required String userId,
+    required String username,
+  }) async {
+    final db = await database;
+    await db.update(
+      'profile',
+      {'username': username, 'synced': 1, 'sync_error': null},
+      where: 'user_id = ?',
+      whereArgs: [userId],
+    );
+  }
+
+  /// Called when the Supabase update failed (offline or server error).
+  /// Saves the new username locally only — synced stays 0 so SyncService's
+  /// next push retries it — and records [errorMessage] for debugging.
+  Future<void> updateProfileUsernameLocalOnly({
+    required String userId,
+    required String username,
+    required String errorMessage,
+  }) async {
+    final db = await database;
+    await db.update(
+      'profile',
+      {'username': username, 'synced': 0, 'sync_error': errorMessage},
+      where: 'user_id = ?',
+      whereArgs: [userId],
+    );
+  }
+
   // ── Group ─────────────────────────────────────────────────────────────────
 
   Future<void> insertGroup({
@@ -373,7 +409,7 @@ class LocalDatabase {
         'user_id': userId,
         'group_id': groupId,
         'display_name': displayName,
-        'status': 'active',
+        'status': (userId != null && userId.isNotEmpty) ? 'active' : 'pending',
         'synced': 0,
       },
       conflictAlgorithm: ConflictAlgorithm.ignore,
@@ -386,12 +422,16 @@ class LocalDatabase {
         where: 'member_id = ?', whereArgs: [memberId]);
   }
 
+  /// Setting a user_id means this slot is being claimed, so status flips to
+  /// active in the same write — a member row should never end up with a
+  /// user_id while still sitting at 'pending'.
   Future<void> setMemberUserId({
     required String memberId,
     required String userId,
   }) async {
     final db = await database;
-    await db.update('member', {'user_id': userId, 'synced': 0},
+    await db.update(
+        'member', {'user_id': userId, 'status': 'active', 'synced': 0},
         where: 'member_id = ?', whereArgs: [memberId]);
   }
 
@@ -409,7 +449,7 @@ class LocalDatabase {
         'user_id': userId,
         'group_id': groupId,
         'display_name': displayName,
-        'status': 'active',
+        'status': (userId != null && userId.isNotEmpty) ? 'active' : 'pending',
         'synced': 1,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
@@ -595,6 +635,7 @@ class LocalDatabase {
     'payment': 'payment_id',
     '"group"': 'group_id',
     'member': 'member_id',
+    'profile': 'user_id',
   };
 
   /// SQLite-safe table name (group is a reserved word).
@@ -699,8 +740,9 @@ class LocalDatabase {
   // ── Local-first reads ──────────────────────────────────────────────────────
 
   /// Returns all groups the user is an active member of, sorted newest first.
-  /// Includes both synced (pulled from Supabase) and unsynced (offline-created)
-  /// groups, so the list is always complete regardless of connectivity.
+  /// Includes synced = 0 rows too — group creation is online-only, but an
+  /// existing group's name/currency can still be edited offline elsewhere
+  /// and stay pending until the next sync.
   Future<List<Map<String, dynamic>>> getGroupsByUser(String userId) async {
     final db = await database;
     // JOIN member → group to resolve only groups this user belongs to,
@@ -719,14 +761,16 @@ class LocalDatabase {
     return rows;
   }
 
-  /// Returns all active members for a group, sorted by display_name.
-  /// Used by payment/expense sheets to populate pickers offline.
+  /// Returns all non-departed members for a group (active + pending),
+  /// sorted by display_name. Used by payment/expense sheets to populate
+  /// pickers offline — an unclaimed (pending) member is still someone you
+  /// can split an expense with, so only 'left' members are excluded.
   Future<List<Map<String, dynamic>>> getMembersByGroup(String groupId) async {
     final db = await database;
     return db.query(
       'member',
-      where: 'group_id = ? AND status = ?',
-      whereArgs: [groupId, 'active'],
+      where: 'group_id = ? AND status != ?',
+      whereArgs: [groupId, 'left'],
       orderBy: 'display_name ASC',
     );
   }

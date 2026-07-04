@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../data/local/local_database.dart';
 import '../../../data/services/sync_service.dart';
+import '../../profile/controllers/profile_controller.dart';
 import '../controllers/group_controller.dart';
 import 'create_group_page.dart';
 import 'group_detail_page.dart';
@@ -19,43 +19,27 @@ class GroupListPage extends StatefulWidget {
 class _GroupListPageState extends State<GroupListPage> {
   List<Map<String, dynamic>> _groups = [];
   bool _loading = true;
-  String _firstName = '';
 
   @override
   void initState() {
     super.initState();
-    _loadGroups();
-    _loadUserName();
+    // The router's redirect kicks off SyncService.instance.syncAll() in the
+    // background (fire-and-forget, so login navigation isn't delayed). This
+    // is normally the very first thing to run after login/app-open, so this
+    // initial load waits for that same sync (SyncService now shares the
+    // in-flight Future) instead of racing it and reading SQLite too early.
+    _loadGroups(awaitPendingSync: true);
+    // Populates ProfileController.username from local SQLite. The header
+    // below listens to that notifier directly, so it also picks up any
+    // later change made from ProfilePage without needing a manual refresh.
+    ProfileController.instance.loadProfile();
   }
 
-  Future<void> _loadUserName() async {
-    final userId = Supabase.instance.client.auth.currentUser?.id;
-    if (userId == null) return;
-
-    // 1. Local cache first — instant and works offline.
-    final cached = await LocalDatabase.instance.getProfile(userId);
-    if (cached != null && (cached['username'] as String?)?.isNotEmpty == true) {
-      if (mounted) setState(() => _firstName = cached['username'] as String);
-      return;
-    }
-
-    // 2. Fallback to Supabase if not yet cached.
-    try {
-      final data = await Supabase.instance.client
-          .from('profile')
-          .select('username')
-          .eq('user_id', userId)
-          .single();
-      if (mounted) {
-        setState(() => _firstName = data['username'] as String? ?? '');
-      }
-    } catch (_) {
-      // No network and nothing cached yet — leave _firstName empty.
-    }
-  }
-
-  Future<void> _loadGroups() async {
+  Future<void> _loadGroups({bool awaitPendingSync = false}) async {
     setState(() => _loading = true);
+    if (awaitPendingSync) {
+      await SyncService.instance.syncAll();
+    }
     final userId = Supabase.instance.client.auth.currentUser?.id ?? '';
     final groups = await GroupController.instance.loadMyGroups(userId);
     if (mounted)
@@ -94,9 +78,12 @@ class _GroupListPageState extends State<GroupListPage> {
         children: [
           Column(
             children: [
-              _GroupHeader(
-                firstName: _firstName,
-                groupCount: _loading ? 0 : _groups.length,
+              ValueListenableBuilder<String?>(
+                valueListenable: ProfileController.instance.username,
+                builder: (_, username, __) => _GroupHeader(
+                  firstName: username ?? '',
+                  groupCount: _loading ? 0 : _groups.length,
+                ),
               ),
               Expanded(
                 child: _loading

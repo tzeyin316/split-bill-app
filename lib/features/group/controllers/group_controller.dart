@@ -1,6 +1,4 @@
-import 'dart:math';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:uuid/uuid.dart';
 import '../../../data/local/local_database.dart';
 import '../../../data/services/sync_service.dart';
 
@@ -23,42 +21,17 @@ class GroupController {
 
   SupabaseClient get _client => Supabase.instance.client;
   LocalDatabase get _db => LocalDatabase.instance;
-  static const _uuid = Uuid();
-
-  // ── Group code generation ──────────────────────────────────────────────────
-
-  String _generateCode() {
-    final rng = Random.secure();
-    return List.generate(6, (_) => rng.nextInt(10)).join();
-  }
-
-  /// Tries to find a unique code remotely. Falls back to a locally-generated
-  /// code when offline — the UNIQUE(group_code) constraint on Supabase is the
-  /// backstop on sync push if a collision ever occurs.
-  Future<String> _resolveGroupCode() async {
-    for (var i = 0; i < 10; i++) {
-      final code = _generateCode();
-      try {
-        final existing = await _client
-            .from('group')
-            .select('group_id')
-            .eq('group_code', code)
-            .maybeSingle();
-        if (existing == null) return code;
-      } catch (_) {
-        // Offline — accept this code and let sync validate it.
-        return code;
-      }
-    }
-    return _generateCode();
-  }
 
   // ══════════════════════════════════════════════════════════════════════════
-  // CREATE GROUP — offline-first
+  // CREATE GROUP — online only
   //
-  // Writes to local SQLite immediately (synced = 0) so the group appears
-  // right away whether online or offline. Attempts an immediate Supabase
-  // push; on failure the rows stay queued for SyncService to drain later.
+  // group_code must be globally unique and is only useful once shared with
+  // someone to join, so there's no real offline case to serve here. The
+  // group + its member rows are created atomically by a single Postgres
+  // function (create_group_with_members — see the SQL editor snippet), which
+  // also closes the race the old client-side check-then-insert code
+  // generation had. On success, the already-committed rows are written to
+  // SQLite as synced = 1 — no push needed afterwards.
   // ══════════════════════════════════════════════════════════════════════════
 
   Future<GroupResult> createGroup({
@@ -67,74 +40,35 @@ class GroupController {
     required List<String> memberNames,
     required String createdByUserId,
   }) async {
-    try {
-      final groupId = _uuid.v4();
-      final createdAt = DateTime.now().toUtc().toIso8601String();
-      final groupCode = await _resolveGroupCode();
-
-      final groupRow = <String, dynamic>{
-        'group_id': groupId,
-        'group_name': groupName,
-        'group_code': groupCode,
-        'base_currency': baseCurrency,
-        // created_by is stored as null locally because we never cache other
-        // users' profiles, so the FK would fail. Still sent to Supabase on push.
-        'created_by': null,
-        'created_at': createdAt,
-      };
-
-      final memberRows = <Map<String, dynamic>>[];
-      for (var i = 0; i < memberNames.length; i++) {
-        memberRows.add({
-          'member_id': _uuid.v4(),
-          'user_id':
-              (i == 0 && createdByUserId.isNotEmpty) ? createdByUserId : null,
-          'group_id': groupId,
-          'display_name': memberNames[i],
-          'status': 'active',
-        });
-      }
-
-      // 1) Write locally first (synced = 0) — visible immediately.
-      await _db.insertLocal('group', groupRow);
-      for (final m in memberRows) {
-        await _db.insertLocal('member', m);
-      }
-
-      // 2) Best-effort immediate push to Supabase. Pass the real created_by
-      //    to Supabase even though we store null locally.
-      await _tryPushNewGroup(
-        groupRow: {
-          ...groupRow,
-          'created_by': createdByUserId.isEmpty ? null : createdByUserId
-        },
-        memberRows: memberRows,
-        localGroupId: groupId,
-      );
-
-      return GroupResult.ok({'group_id': groupId, 'group_code': groupCode});
-    } catch (e) {
+    if (createdByUserId.isEmpty) {
       return const GroupResult.fail(
           'Could not create group. Please try again.');
     }
-  }
 
-  Future<void> _tryPushNewGroup({
-    required Map<String, dynamic> groupRow,
-    required List<Map<String, dynamic>> memberRows,
-    required String localGroupId,
-  }) async {
     try {
-      await _client.from('group').insert(groupRow);
-      await _db.markSynced('group', localGroupId);
+      final result = await _client.rpc('create_group_with_members', params: {
+        'p_group_name': groupName,
+        'p_base_currency': baseCurrency,
+        'p_created_by': createdByUserId,
+        'p_member_names': memberNames,
+      }) as Map<String, dynamic>;
 
+      final groupRow = Map<String, dynamic>.from(result['group'] as Map);
+      final memberRows = (result['members'] as List)
+          .map((m) => Map<String, dynamic>.from(m as Map))
+          .toList();
+
+      await _db.upsertSynced('group', groupRow);
       for (final m in memberRows) {
-        await _client.from('member').insert(m);
-        await _db.markSynced('member', m['member_id'] as String);
+        await _db.upsertSynced('member', m);
       }
+
+      return GroupResult.ok({
+        'group_id': groupRow['group_id'],
+        'group_code': groupRow['group_code'],
+      });
     } catch (e) {
-      // Offline or failed — rows stay synced = 0 for SyncService to retry.
-      await _db.setSyncError('group', localGroupId, _short(e));
+      return GroupResult.fail(_networkOrGeneric(e));
     }
   }
 
@@ -169,7 +103,7 @@ class GroupController {
           .from('member')
           .select('member_id, display_name, user_id')
           .eq('group_id', row['group_id'] as String)
-          .eq('status', 'active');
+          .neq('status', 'left');
 
       final unclaimed =
           (members as List).where((m) => m['user_id'] == null).toList();
@@ -207,7 +141,7 @@ class GroupController {
     try {
       final updated = await _client
           .from('member')
-          .update({'user_id': userId})
+          .update({'user_id': userId, 'status': 'active'})
           .eq('member_id', memberId)
           .select();
 
@@ -230,8 +164,10 @@ class GroupController {
   // ══════════════════════════════════════════════════════════════════════════
   // LOAD MY GROUPS — local-first
   //
-  // Always reads from local SQLite so offline-created and synced groups both
-  // appear. The heavy sync (pull from Supabase) is handled by SyncService;
+  // Always reads from local SQLite. Creation is online-only (see above), but
+  // this still needs to include synced = 0 rows because an existing group's
+  // name/currency can be edited offline elsewhere and stay pending until the
+  // next sync. The heavy sync (pull from Supabase) is handled by SyncService;
   // this method just returns what's in local cache.
   // ══════════════════════════════════════════════════════════════════════════
 
@@ -251,10 +187,5 @@ class GroupController {
       return 'No internet connection. Please check your network and try again.';
     }
     return 'Error: ${e.toString()}';
-  }
-
-  String _short(Object e) {
-    final s = e.toString();
-    return s.length <= 200 ? s : s.substring(0, 200);
   }
 }

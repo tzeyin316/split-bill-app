@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../data/local/local_database.dart';
 import '../../../data/local/session_manager.dart';
 import '../../auth/controllers/auth_controller.dart';
 
@@ -7,8 +8,10 @@ import '../../auth/controllers/auth_controller.dart';
 // ProfileController
 //
 // Owns all data and business logic for ProfilePage:
-//   • loadProfile()         — fetch username + email from Supabase profile table
-//   • updateUsername()      — update profile.username in Supabase
+//   • loadProfile()         — read username + email from local SQLite (offline-first;
+//                             kept fresh by SyncService's profile pull elsewhere)
+//   • updateUsername()      — update Supabase first; on failure, save locally only
+//                             with synced = 0 so the next SyncService push retries it
 //   • signOut()             — delegate to AuthController
 //   • deleteAccount()       — mark memberships left, invoke Edge Function, sign out
 //   • friendlyMessage()     — convert raw errors to user-facing strings
@@ -19,6 +22,7 @@ class ProfileController {
   static final ProfileController instance = ProfileController._();
 
   SupabaseClient get _client => Supabase.instance.client;
+  final LocalDatabase _db = LocalDatabase.instance;
 
   // ── Exposed state ─────────────────────────────────────────────────────────
 
@@ -31,6 +35,9 @@ class ProfileController {
 
   // ── Load profile ──────────────────────────────────────────────────────────
 
+  /// Reads from local SQLite only — no network call. The row is kept fresh
+  /// by SyncService's profile pull (app open, sign in, connectivity restore),
+  /// so by the time someone reaches ProfilePage it's normally already cached.
   Future<void> loadProfile() async {
     final user = _client.auth.currentUser;
     if (user == null) {
@@ -40,16 +47,15 @@ class ProfileController {
 
     loading.value = true;
     try {
-      final data = await _client
-          .from('profile')
-          .select('username, email')
-          .eq('user_id', user.id)
-          .single();
-
-      username.value = data['username'] as String?;
-      email.value = data['email'] as String? ?? user.email;
-    } catch (_) {
-      email.value = user.email;
+      final row = await _db.getProfile(user.id);
+      if (row != null) {
+        username.value = row['username'] as String?;
+        email.value = row['email'] as String? ?? user.email;
+      } else {
+        // Not cached yet (e.g. very first launch before the initial sync
+        // has completed). Fall back to what auth already knows.
+        email.value = user.email;
+      }
     } finally {
       loading.value = false;
     }
@@ -57,7 +63,11 @@ class ProfileController {
 
   // ── Update username ───────────────────────────────────────────────────────
 
-  /// Returns null on success, or a non-technical error string on failure.
+  /// Tries Supabase first. If that fails (offline or server error), saves
+  /// the new username to SQLite only, leaving synced = 0 so SyncService's
+  /// next push retries it automatically — the user isn't blocked either way.
+  /// Returns null on success (remote or local), or a non-technical error
+  /// string if even the local save can't go ahead (e.g. not signed in).
   Future<String?> updateUsername(String newName) async {
     final trimmed = newName.trim();
     if (trimmed.isEmpty) return 'Username cannot be empty.';
@@ -67,18 +77,26 @@ class ProfileController {
 
     saving.value = true;
     try {
-      await _client
-          .from('profile')
-          .update({'username': trimmed}).eq('user_id', user.id);
+      try {
+        await _client
+            .from('profile')
+            .update({'username': trimmed}).eq('user_id', user.id);
+
+        await _db.updateProfileUsernameSynced(
+          userId: user.id,
+          username: trimmed,
+        );
+      } catch (e) {
+        debugPrint('[ProfileController] remote username update failed: $e');
+        await _db.updateProfileUsernameLocalOnly(
+          userId: user.id,
+          username: trimmed,
+          errorMessage: _shortError(e),
+        );
+      }
 
       username.value = trimmed;
       return null;
-    } on PostgrestException catch (e) {
-      return friendlyMessage(e,
-          fallback: 'Couldn\'t update username. Please try again.');
-    } catch (e) {
-      return friendlyMessage(e,
-          fallback: 'Couldn\'t update username. Please try again.');
     } finally {
       saving.value = false;
     }
@@ -134,6 +152,13 @@ class ProfileController {
   }
 
   // ── Error helper ──────────────────────────────────────────────────────────
+
+  /// Short raw error text for the local sync_error column (debugging only,
+  /// never shown to the user). Mirrors SyncService's own truncation.
+  String _shortError(Object error) {
+    final s = error.toString();
+    return s.length <= 200 ? s : s.substring(0, 200);
+  }
 
   String friendlyMessage(Object error, {required String fallback}) {
     final msg = error.toString().toLowerCase();
