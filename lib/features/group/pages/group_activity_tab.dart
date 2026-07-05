@@ -4,12 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../data/services/currency_api.dart';
 import '../../../data/services/receipt_scan_api.dart';
 import '../../../models/receipt_scan_result_model.dart';
 import '../../tax/controllers/tax_controller.dart';
 import '../controllers/expense_controller.dart';
 import '../controllers/group_controller.dart';
+import '../controllers/payment_controller.dart';
 import 'expense_sheet.dart';
 import 'expense_detail_page.dart';
 import 'payment_sheet.dart';
@@ -95,8 +95,12 @@ class GroupActivityTabState extends State<GroupActivityTab> {
     });
     try {
       // ── Members ───────────────────────────────────────────────────────────
+      // All-inclusive (includes 'left') — a departed member's historical
+      // activity still needs their name to resolve correctly. They just
+      // can't be picked for a *new* expense or payment (enforced in those
+      // forms, not here).
       final membersRaw =
-          await GroupController.instance.getMembersByGroup(widget.groupId);
+          await GroupController.instance.getAllMembersByGroup(widget.groupId);
 
       final memberMap = <String, String>{};
       final memberUserMap = <String, String>{};
@@ -113,12 +117,8 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           await ExpenseController.instance.getExpensesByGroup(widget.groupId);
 
       // ── Payments ──────────────────────────────────────────────────────────
-      final paymentsRaw = await _client
-          .from('payment')
-          .select(
-              'payment_id, payment_date, description, ori_amount, converted_amount, currency, from_member_id, to_member_id, exchange_rate')
-          .eq('group_id', widget.groupId)
-          .order('payment_date', ascending: false);
+      final paymentsRaw =
+          await PaymentController.instance.getPaymentsByGroup(widget.groupId);
 
       // ── Build feed ────────────────────────────────────────────────────────
       final items = <_FeedItem>[];
@@ -146,7 +146,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
         ));
       }
 
-      for (final p in paymentsRaw as List) {
+      for (final p in paymentsRaw) {
         final convertedAmt = (p['converted_amount'] ?? p['ori_amount']) as num;
         items.add(_FeedItem.payment(
           id: p['payment_id'] as String,

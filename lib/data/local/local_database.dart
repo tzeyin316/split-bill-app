@@ -939,8 +939,8 @@ class LocalDatabase {
   /// drained by getPendingDeletes instead.
   Future<List<Map<String, dynamic>>> getUnsynced(String table) async {
     final db = await database;
-    return db.query(_q(table),
-        where: 'sync_status = ?', whereArgs: [statusPending]);
+    return db
+        .query(_q(table), where: 'sync_status = ?', whereArgs: [statusPending]);
   }
 
   /// Unsynced child rows for a specific parent expense, in push order. Used so
@@ -1000,6 +1000,24 @@ class LocalDatabase {
       'member',
       where: 'group_id = ? AND status != ?',
       whereArgs: [groupId, 'left'],
+      orderBy: 'display_name ASC',
+    );
+  }
+
+  /// Every member of the group regardless of status, including 'left' —
+  /// for display/lookup purposes (resolving a member_id to a display_name
+  /// in balances, activity feeds, expense/payment history), as opposed to
+  /// getMembersByGroup above, which is for pickers where a departed member
+  /// shouldn't be selectable for a *new* expense or payment. A member who
+  /// left still keeps their historical involvement and their name should
+  /// keep resolving correctly — only new participation is blocked.
+  Future<List<Map<String, dynamic>>> getAllMembersByGroup(
+      String groupId) async {
+    final db = await database;
+    return db.query(
+      'member',
+      where: 'group_id = ?',
+      whereArgs: [groupId],
       orderBy: 'display_name ASC',
     );
   }
@@ -1116,8 +1134,7 @@ class LocalDatabase {
       String expenseId) async {
     final db = await database;
     return db.query('split',
-        where: 'expense_id = ? AND sync_status != 2',
-        whereArgs: [expenseId]);
+        where: 'expense_id = ? AND sync_status != 2', whereArgs: [expenseId]);
   }
 
   /// Batched variant of getSplitsByExpense — splits across every expense in
@@ -1136,23 +1153,20 @@ class LocalDatabase {
   Future<List<Map<String, dynamic>>> getItemsByExpense(String expenseId) async {
     final db = await database;
     return db.query('item',
-        where: 'expense_id = ? AND sync_status != 2',
-        whereArgs: [expenseId]);
+        where: 'expense_id = ? AND sync_status != 2', whereArgs: [expenseId]);
   }
 
   Future<List<Map<String, dynamic>>> getTaxesByExpense(String expenseId) async {
     final db = await database;
     return db.query('tax',
-        where: 'expense_id = ? AND sync_status != 2',
-        whereArgs: [expenseId]);
+        where: 'expense_id = ? AND sync_status != 2', whereArgs: [expenseId]);
   }
 
   Future<List<Map<String, dynamic>>> getReceiptByExpense(
       String expenseId) async {
     final db = await database;
     return db.query('receipt',
-        where: 'expense_id = ? AND sync_status != 2',
-        whereArgs: [expenseId]);
+        where: 'expense_id = ? AND sync_status != 2', whereArgs: [expenseId]);
   }
 
   Future<List<Map<String, dynamic>>> getAssignmentsByItems(
@@ -1234,7 +1248,8 @@ class LocalDatabase {
     final placeholders = List.filled(remoteIds.length, '?').join(',');
     await db.delete(
       _q(table),
-      where: 'sync_status = ? AND $groupColumn = ? AND $pk NOT IN ($placeholders)',
+      where:
+          'sync_status = ? AND $groupColumn = ? AND $pk NOT IN ($placeholders)',
       whereArgs: [statusSynced, groupId, ...remoteIds],
     );
   }
@@ -1248,8 +1263,8 @@ class LocalDatabase {
   /// this pull actually queried. A thin/partial/empty remote response (e.g.
   /// an RLS policy gap, transient error) can therefore only affect the ids
   /// intended to sync, not the entire table.
-  Future<void> pruneByIds(String table, String pkCol,
-      List<String> attemptedIds, List<String> remoteIds) async {
+  Future<void> pruneByIds(String table, String pkCol, List<String> attemptedIds,
+      List<String> remoteIds) async {
     if (attemptedIds.isEmpty) return;
     final db = await database;
     final phAttempted = List.filled(attemptedIds.length, '?').join(',');

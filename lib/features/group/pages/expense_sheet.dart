@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../data/services/currency_api.dart';
 import '../controllers/expense_controller.dart';
+import '../controllers/group_controller.dart';
 import '../../../models/receipt_scan_result_model.dart';
 import '../../../core/theme/app_theme.dart';
 import '../widgets/expense_form_widgets.dart';
@@ -167,7 +168,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
   // ── Step 1 State ────────────────────────────────────────────────────────────
   final _descCtrl = TextEditingController();
   DateTime _date = DateTime.now();
-  String _category = 'Food & Beverages';
+  String _category = 'Food & Dining';
   String _currency = 'MYR';
   final _exchangeRateCtrl = TextEditingController();
   bool _useTotal = false;
@@ -334,12 +335,10 @@ class _AddExpensePageState extends State<AddExpensePage> {
 
   Future<void> _loadMembers() async {
     try {
-      final rows = await _client
-          .from('member')
-          .select('member_id, display_name, user_id')
-          .eq('group_id', widget.groupId)
-          .eq('status', 'active');
-      final list = List<Map<String, dynamic>>.from(rows as List);
+      // Local-first, picker-scoped: active + pending, excludes 'left' — a
+      // departed member shouldn't be selectable for a new expense.
+      final list =
+          await GroupController.instance.getMembersByGroup(widget.groupId);
       final myId = _client.auth.currentUser?.id;
       String? myMemberId;
       for (final m in list) {

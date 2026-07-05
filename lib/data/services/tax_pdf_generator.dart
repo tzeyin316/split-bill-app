@@ -63,31 +63,46 @@ class TaxPdfGenerator {
         children: [
           _pageHeader(year: year, userName: userName, userEmail: userEmail),
           pw.SizedBox(height: 20),
-          _summaryTable(groups),
-          pw.SizedBox(height: 12),
-          // Total row — outer border only, matches table outer border
-          pw.Container(
-            padding: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: pw.BoxDecoration(
-              color: _lightGrey,
-              border: pw.Border.all(color: _midGrey, width: 0.5),
+          if (groups.isEmpty)
+            pw.Padding(
+              padding: const pw.EdgeInsets.symmetric(vertical: 24),
+              child: pw.Text(
+                'No tax data available for selected period',
+                style: pw.TextStyle(
+                  fontSize: 11,
+                  fontStyle: pw.FontStyle.italic,
+                  color: _textSecondary,
+                ),
+              ),
+            )
+          else ...[
+            _summaryTable(groups),
+            pw.SizedBox(height: 12),
+            // Total row — outer border only, matches table outer border
+            pw.Container(
+              padding:
+                  const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: pw.BoxDecoration(
+                color: _lightGrey,
+                border: pw.Border.all(color: _midGrey, width: 0.5),
+              ),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text('Total Claimable (MYR)',
+                      style: pw.TextStyle(
+                          fontWeight: pw.FontWeight.bold,
+                          fontSize: 11,
+                          color: _textPrimary)),
+                  pw.Text('RM ${_fmt(totalClaimable)}',
+                      style: pw.TextStyle(
+                          fontWeight: pw.FontWeight.bold,
+                          fontSize: 11,
+                          color: _black)),
+                ],
+              ),
             ),
-            child: pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                pw.Text('Total Claimable (MYR)',
-                    style: pw.TextStyle(
-                        fontWeight: pw.FontWeight.bold,
-                        fontSize: 11,
-                        color: _textPrimary)),
-                pw.Text('RM ${_fmt(totalClaimable)}',
-                    style: pw.TextStyle(
-                        fontWeight: pw.FontWeight.bold,
-                        fontSize: 11,
-                        color: _black)),
-              ],
-            ),
-          ),
+          ],
           pw.Spacer(),
           _disclaimer(year),
         ],

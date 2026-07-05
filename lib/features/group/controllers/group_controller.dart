@@ -153,6 +153,14 @@ class GroupController {
     return _repository.getMembersByGroup(groupId);
   }
 
+  /// Display/lookup use — includes 'left' members, unlike getMembersByGroup.
+  /// Use this for resolving member_id → display_name in balances, activity
+  /// feeds, and history; use getMembersByGroup for pickers where a departed
+  /// member shouldn't be selectable for a new expense or payment.
+  Future<List<Map<String, dynamic>>> getAllMembersByGroup(String groupId) {
+    return _repository.getAllMembersByGroup(groupId);
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // LOAD MY GROUPS — local-first
   // ══════════════════════════════════════════════════════════════════════════

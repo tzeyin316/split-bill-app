@@ -85,8 +85,11 @@ class GroupHomeController {
     error.value = null;
 
     try {
-      // 1. Members
-      final membersRaw = await _groupController.getMembersByGroup(groupId);
+      // 1. Members — all-inclusive (includes 'left'), since a departed
+      //    member's historical splits/payments still need their name to
+      //    resolve correctly. They just can't be picked for a *new* one —
+      //    that's enforced in the expense/payment forms, not here.
+      final membersRaw = await _groupController.getAllMembersByGroup(groupId);
 
       final map = <String, String>{};
       String? myId;

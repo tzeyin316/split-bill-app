@@ -86,7 +86,8 @@ class GroupRepository {
       throw Exception('Group not found. Please check the code and try again.');
     }
 
-    final members = await _remote.fetchJoinableMembers(group['group_id'] as String);
+    final members =
+        await _remote.fetchJoinableMembers(group['group_id'] as String);
     final unclaimed = members.where((m) => m['user_id'] == null).toList();
 
     return {
@@ -255,6 +256,11 @@ class GroupRepository {
 
   Future<List<Map<String, dynamic>>> getMembersByGroup(String groupId) {
     return _local.getMembersByGroup(groupId);
+  }
+
+  /// Display/lookup use — includes 'left' members, unlike getMembersByGroup.
+  Future<List<Map<String, dynamic>>> getAllMembersByGroup(String groupId) {
+    return _local.getAllMembersByGroup(groupId);
   }
 
   /// Cross-group — every group the user belongs to, not just one. Used by

@@ -43,7 +43,19 @@ class TaxExportService {
     try {
       final profile = await _repo.fetchUserProfile(userId: userId);
 
-      // Wait for background image fetch to complete
+      // Guarantee the data matches the currently selected year before
+      // generating — selectedYear updates synchronously the moment the
+      // user taps a year arrow, but the actual fetch is async. Without
+      // this, tapping export right after switching years could generate a
+      // PDF labelled with the new year but still showing the previous
+      // year's data. load() is local-first and near-instant, so re-running
+      // it here even when nothing's actually stale costs effectively
+      // nothing.
+      await _ctrl.load();
+
+      // load() kicks off the receipt-image prefetch in the background
+      // without awaiting it — wait for that to finish too, so images are
+      // actually in imageCache before generating.
       if (_ctrl.imagesLoading.value) {
         await Future.doWhile(() async {
           await Future.delayed(const Duration(milliseconds: 200));

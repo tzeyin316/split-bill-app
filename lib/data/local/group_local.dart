@@ -37,6 +37,11 @@ class GroupLocalDataSource {
     return _db.getMembersByGroup(groupId);
   }
 
+  /// Display/lookup use — includes 'left' members. See LocalDatabase.getAllMembersByGroup.
+  Future<List<Map<String, dynamic>>> getAllMembersByGroup(String groupId) {
+    return _db.getAllMembersByGroup(groupId);
+  }
+
   /// Cross-group — see LocalDatabase.getActiveMemberIdsForUser.
   Future<List<String>> getActiveMemberIdsForUser(String userId) {
     return _db.getActiveMemberIdsForUser(userId);
@@ -169,8 +174,7 @@ class GroupLocalDataSource {
 
   // ── Pull-side reconciliation ─────────────────────────────────────────────
 
-  Future<void> pruneStaleMembers(
-      String groupId, List<String> remoteMemberIds) {
+  Future<void> pruneStaleMembers(String groupId, List<String> remoteMemberIds) {
     return _db.pruneStaleRows('member', 'group_id', groupId, remoteMemberIds);
   }
 
