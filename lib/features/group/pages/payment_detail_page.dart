@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/confirm_delete_dialog.dart';
+import '../controllers/payment_controller.dart';
 import 'payment_sheet.dart';
 import '../widgets/payment_form_widgets.dart' show PaymentEditSeed;
 
@@ -36,8 +36,6 @@ class PaymentDetailPage extends StatefulWidget {
 }
 
 class _PaymentDetailPageState extends State<PaymentDetailPage> {
-  final _client = Supabase.instance.client;
-
   // Local copy that gets refreshed after an edit.
   late PaymentDetailArgs _item;
 
@@ -50,22 +48,19 @@ class _PaymentDetailPageState extends State<PaymentDetailPage> {
     _loadDetail();
   }
 
-  // Re-fetch the payment row so edited values are reflected immediately.
+  // Re-read the local payment row so edited values are reflected
+  // immediately. Kept fresh by SyncService's payment pull elsewhere.
   Future<void> _loadDetail() async {
     try {
-      final row = await _client
-          .from('payment')
-          .select(
-            'payment_id, from_member_id, to_member_id, group_id, description, '
-            'ori_amount, converted_amount, currency, exchange_rate, payment_date',
-          )
-          .eq('payment_id', _item.id)
-          .single();
+      final row = await PaymentController.instance.getPayment(_item.id);
+      if (row == null) {
+        if (mounted) setState(() => _loadingDetail = false);
+        return;
+      }
 
-      final data = Map<String, dynamic>.from(row as Map);
       if (mounted) {
         setState(() {
-          _item = PaymentDetailArgs.fromRow(data, widget.memberMap);
+          _item = PaymentDetailArgs.fromRow(row, widget.memberMap);
           _loadingDetail = false;
         });
       }
@@ -118,7 +113,9 @@ class _PaymentDetailPageState extends State<PaymentDetailPage> {
     if (!confirmed || !mounted) return;
 
     try {
-      await _client.from('payment').delete().eq('payment_id', _item.id);
+      // Offline-first: recorded locally immediately, retried by the next
+      // sync if the push fails.
+      await PaymentController.instance.deletePayment(_item.id);
 
       if (mounted) {
         widget.onDeleted();

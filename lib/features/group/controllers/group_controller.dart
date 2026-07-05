@@ -1,6 +1,5 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
-import '../../../data/local/local_database.dart';
-import '../../../data/services/sync_service.dart';
+import '../../../data/repositories/group_repository.dart';
 
 class GroupResult {
   final bool success;
@@ -15,24 +14,23 @@ class GroupResult {
         data = null;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// GroupController
+//
+// Manages UI-facing state, validates input, calls GroupRepository — never
+// touches SQLite or Supabase directly. Every method wraps the repository
+// call in a GroupResult so pages don't need to know whether something threw
+// or just returned; join_group_page/create_group_page/group_list_page all
+// keep working against the same contract they always have.
+// ─────────────────────────────────────────────────────────────────────────────
+
 class GroupController {
   GroupController._();
   static final GroupController instance = GroupController._();
 
-  SupabaseClient get _client => Supabase.instance.client;
-  LocalDatabase get _db => LocalDatabase.instance;
+  final GroupRepository _repository = GroupRepository.instance;
 
-  // ══════════════════════════════════════════════════════════════════════════
-  // CREATE GROUP — online only
-  //
-  // group_code must be globally unique and is only useful once shared with
-  // someone to join, so there's no real offline case to serve here. The
-  // group + its member rows are created atomically by a single Postgres
-  // function (create_group_with_members — see the SQL editor snippet), which
-  // also closes the race the old client-side check-then-insert code
-  // generation had. On success, the already-committed rows are written to
-  // SQLite as synced = 1 — no push needed afterwards.
-  // ══════════════════════════════════════════════════════════════════════════
+  // ── Create group ──────────────────────────────────────────────────────────
 
   Future<GroupResult> createGroup({
     required String groupName,
@@ -46,90 +44,33 @@ class GroupController {
     }
 
     try {
-      final result = await _client.rpc('create_group_with_members', params: {
-        'p_group_name': groupName,
-        'p_base_currency': baseCurrency,
-        'p_created_by': createdByUserId,
-        'p_member_names': memberNames,
-      }) as Map<String, dynamic>;
-
-      final groupRow = Map<String, dynamic>.from(result['group'] as Map);
-      final memberRows = (result['members'] as List)
-          .map((m) => Map<String, dynamic>.from(m as Map))
-          .toList();
-
-      await _db.upsertSynced('group', groupRow);
-      for (final m in memberRows) {
-        await _db.upsertSynced('member', m);
-      }
-
-      return GroupResult.ok({
-        'group_id': groupRow['group_id'],
-        'group_code': groupRow['group_code'],
-      });
+      final data = await _repository.createGroup(
+        groupName: groupName,
+        baseCurrency: baseCurrency,
+        createdByUserId: createdByUserId,
+        memberNames: memberNames,
+      );
+      return GroupResult.ok(data);
     } catch (e) {
       return GroupResult.fail(_networkOrGeneric(e));
     }
   }
 
-  // ══════════════════════════════════════════════════════════════════════════
-  // JOIN GROUP — online only
-  //
-  // Looking up a group code and claiming a slot both require the network.
-  // After a successful join, SyncService.syncAll() pulls the full group data
-  // (expenses, payments, all members) into local SQLite cleanly.
-  // No manual SQLite writes here — syncAll() handles everything.
-  // ══════════════════════════════════════════════════════════════════════════
+  // ── Join group ────────────────────────────────────────────────────────────
 
   Future<GroupResult> lookupGroupCode(String code) async {
-    if (code.length != 6 || int.tryParse(code) == null) {
+    final trimmed = code.trim();
+    if (trimmed.length != 6 || int.tryParse(trimmed) == null) {
       return const GroupResult.fail('Please enter a valid 6-digit group code.');
     }
 
     try {
-      final row = await _client
-          .from('group')
-          .select(
-              'group_id, group_name, base_currency, group_code, created_by, created_at')
-          .eq('group_code', code.trim())
-          .maybeSingle();
-
-      if (row == null) {
-        return const GroupResult.fail(
-            'Group not found. Please check the code and try again.');
-      }
-
-      final members = await _client
-          .from('member')
-          .select('member_id, display_name, user_id')
-          .eq('group_id', row['group_id'] as String)
-          .neq('status', 'left');
-
-      final unclaimed =
-          (members as List).where((m) => m['user_id'] == null).toList();
-
-      return GroupResult.ok({
-        'group': row,
-        'unclaimed_members': unclaimed,
-        'all_members': members,
-      });
+      final data = await _repository.lookupGroupCode(trimmed);
+      return GroupResult.ok(data);
     } catch (e) {
       return GroupResult.fail(_networkOrGeneric(e));
     }
   }
-
-  /// Claims a member slot in a group. Online only.
-  /// Awaits a full pull of the joined group's data before returning so the
-  /// caller can show a loading state and navigate away only once everything
-  /// — group info, all members, expenses, payments — is in local SQLite.
-  ///
-  /// Joining is entirely online: if the member-slot update fails OR the
-  /// follow-up pull fails (network drop, etc.), the exception is caught
-  /// below and returned as GroupResult.fail so join_group_page shows an
-  /// error instead of silently navigating away with incomplete local data.
-  /// Note: if the update succeeds but the pull fails, the user IS already
-  /// joined on Supabase — retrying just re-runs the (idempotent) update and
-  /// the pull again, it won't double-claim the slot.
 
   Future<GroupResult> claimMemberSlot({
     required String groupId,
@@ -139,40 +80,90 @@ class GroupController {
     required List<dynamic> allMembers,
   }) async {
     try {
-      final updated = await _client
-          .from('member')
-          .update({'user_id': userId, 'status': 'active'})
-          .eq('member_id', memberId)
-          .select();
-
-      if ((updated as List).isEmpty) {
-        return const GroupResult.fail('No rows were updated.');
-      }
-
-      await SyncService.instance.pullGroup(groupId, userId);
-
+      await _repository.claimMemberSlot(
+        groupId: groupId,
+        memberId: memberId,
+        userId: userId,
+      );
       return const GroupResult.ok();
     } on PostgrestException catch (e) {
       return GroupResult.fail(e.message);
-      // Or:
-      // return GroupResult.fail('${e.code}: ${e.message}');
     } catch (e) {
       return GroupResult.fail(e.toString());
     }
   }
 
+  // ── Leave group ───────────────────────────────────────────────────────────
+
+  /// Never fails from the caller's point of view — GroupRepository already
+  /// falls back to a local-only pending write if the remote update fails,
+  /// so leaving always takes effect immediately either way.
+  Future<GroupResult> leaveGroup({
+    required String groupId,
+    required String userId,
+  }) async {
+    await _repository.leaveGroup(groupId: groupId, userId: userId);
+    return const GroupResult.ok();
+  }
+
+  // ── Edit group ────────────────────────────────────────────────────────────
+
+  Future<GroupResult> updateGroupName({
+    required String groupId,
+    required String groupName,
+  }) async {
+    final trimmed = groupName.trim();
+    if (trimmed.isEmpty) {
+      return const GroupResult.fail('Please enter a group title.');
+    }
+    await _repository.updateGroupName(groupId: groupId, groupName: trimmed);
+    return const GroupResult.ok();
+  }
+
+  Future<GroupResult> renameMember({
+    required String memberId,
+    required String displayName,
+  }) async {
+    final trimmed = displayName.trim();
+    if (trimmed.isEmpty) {
+      return const GroupResult.fail('Name cannot be empty.');
+    }
+    await _repository.renameMember(memberId: memberId, displayName: trimmed);
+    return const GroupResult.ok();
+  }
+
+  Future<GroupResult> removeMember(String memberId) async {
+    await _repository.removeMember(memberId);
+    return const GroupResult.ok();
+  }
+
+  Future<GroupResult> addMember({
+    required String groupId,
+    required String displayName,
+  }) async {
+    final trimmed = displayName.trim();
+    if (trimmed.isEmpty) {
+      return const GroupResult.fail('Name cannot be empty.');
+    }
+    await _repository.addMember(groupId: groupId, displayName: trimmed);
+    return const GroupResult.ok();
+  }
+
+  Future<List<Map<String, dynamic>>> getMembersByGroup(String groupId) {
+    return _repository.getMembersByGroup(groupId);
+  }
+
   // ══════════════════════════════════════════════════════════════════════════
   // LOAD MY GROUPS — local-first
-  //
-  // Always reads from local SQLite. Creation is online-only (see above), but
-  // this still needs to include synced = 0 rows because an existing group's
-  // name/currency can be edited offline elsewhere and stay pending until the
-  // next sync. The heavy sync (pull from Supabase) is handled by SyncService;
-  // this method just returns what's in local cache.
   // ══════════════════════════════════════════════════════════════════════════
 
   Future<List<Map<String, dynamic>>> loadMyGroups(String userId) async {
-    return _db.getGroupsByUser(userId);
+    return _repository.loadMyGroups(userId);
+  }
+
+  /// Single-group read — e.g. for the invite dialog's group_code lookup.
+  Future<Map<String, dynamic>?> getGroup(String groupId) {
+    return _repository.getGroup(groupId);
   }
 
   // ── Helpers ────────────────────────────────────────────────────────────────

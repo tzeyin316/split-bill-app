@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:uuid/uuid.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/expense_utils.dart';
 import '../../../core/widgets/confirm_delete_dialog.dart';
+import '../controllers/group_controller.dart';
 
 class EditGroupPage extends StatefulWidget {
   final String groupId;
@@ -24,9 +23,6 @@ class EditGroupPage extends StatefulWidget {
 }
 
 class _EditGroupPageState extends State<EditGroupPage> {
-  final _client = Supabase.instance.client;
-  static const _uuid = Uuid();
-
   final _titleCtrl = TextEditingController();
   String _selectedCurrency = 'MYR';
 
@@ -58,15 +54,12 @@ class _EditGroupPageState extends State<EditGroupPage> {
 
   Future<void> _loadMembers() async {
     try {
-      final rows = await _client
-          .from('member')
-          .select('member_id, display_name, status')
-          .eq('group_id', widget.groupId)
-          .eq('status', 'active');
+      final rows =
+          await GroupController.instance.getMembersByGroup(widget.groupId);
 
       if (mounted) {
         setState(() {
-          _existingMembers = (rows as List)
+          _existingMembers = rows
               .map((r) => _MemberEntry(
                     memberId: r['member_id'] as String,
                     ctrl: TextEditingController(
@@ -110,18 +103,13 @@ class _EditGroupPageState extends State<EditGroupPage> {
   }
 
   Future<void> _removeExistingMember(_MemberEntry entry) async {
-    try {
-      await _client
-          .from('member')
-          .update({'status': 'left'}).eq('member_id', entry.memberId);
+    // GroupRepository already falls back to a local-only pending write if
+    // the remote update fails, so this always "succeeds" from here.
+    await GroupController.instance.removeMember(entry.memberId);
+
+    if (mounted) {
       entry.ctrl.dispose();
       setState(() => _existingMembers.remove(entry));
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not remove member: ${e.toString()}')),
-        );
-      }
     }
   }
 
@@ -146,36 +134,29 @@ class _EditGroupPageState extends State<EditGroupPage> {
     });
 
     try {
-      // 1. Update group name — 'group' is a reserved SQL word; use the
-      //    double-quoted form so Supabase/PostgREST targets the right table.
-      await _client
-          .schema('public') // Explicitly call the public schema
-          .from('group')
-          .update({
-        'group_name': title,
-      }).eq('group_id', widget.groupId);
-
-      // 2. Rename existing members whose display_name changed
-      for (final m in _existingMembers) {
-        final newName = m.ctrl.text.trim();
-        if (newName.isNotEmpty && newName != m.originalName) {
-          await _client
-              .from('member')
-              .update({'display_name': newName}).eq('member_id', m.memberId);
-        }
+      // 1. Update group name — online-first; on failure the local row stays
+      //    pending so GroupRepository's next push retries it.
+      if (title != widget.groupName) {
+        await GroupController.instance
+            .updateGroupName(groupId: widget.groupId, groupName: title);
       }
 
-      // 3. Insert new members
+      // 2. Rename existing members whose display_name changed — same
+      //    online-first-with-fallback pattern.
+      for (final m in _existingMembers) {
+        final newName = m.ctrl.text.trim();
+        if (newName.isEmpty || newName == m.originalName) continue;
+        await GroupController.instance
+            .renameMember(memberId: m.memberId, displayName: newName);
+      }
+
+      // 3. Add new members — offline-first create: visible locally
+      //    immediately (online or offline), then best-effort push.
       for (final ctrl in _newMemberCtrls) {
         final name = ctrl.text.trim();
         if (name.isEmpty) continue;
-        await _client.from('member').insert({
-          'member_id': _uuid.v4(),
-          'group_id': widget.groupId,
-          'display_name': name,
-          'user_id': null,
-          'status': 'active',
-        });
+        await GroupController.instance
+            .addMember(groupId: widget.groupId, displayName: name);
       }
 
       if (mounted) {

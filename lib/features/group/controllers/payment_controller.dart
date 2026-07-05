@@ -1,82 +1,40 @@
-import 'package:flutter/foundation.dart';
 import '../../../data/repositories/payment_repository.dart';
-import '../../../models/payment_model.dart';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PaymentController
+//
+// Thin adapter over PaymentRepository — never touches SQLite or Supabase
+// directly. Works with raw row maps (Supabase-shaped column names), matching
+// what payment_sheet.dart/payment_detail_page.dart already build directly;
+// there's no separate typed model layer here.
+// ─────────────────────────────────────────────────────────────────────────────
 
 class PaymentController {
   PaymentController._();
   static final PaymentController instance = PaymentController._();
 
-  final _repo = PaymentRepository.instance;
+  final PaymentRepository _repository = PaymentRepository.instance;
 
-  // ── Exposed state ─────────────────────────────────────────────────────────
-
-  final ValueNotifier<List<PaymentModel>> payments = ValueNotifier([]);
-  final ValueNotifier<PaymentModel?> selectedPayment = ValueNotifier(null);
-  final ValueNotifier<bool> loading = ValueNotifier(false);
-  final ValueNotifier<String?> error = ValueNotifier(null);
-
-  // ── Load ──────────────────────────────────────────────────────────────────
-
-  Future<void> loadPayments(String groupId) async {
-    loading.value = true;
-    error.value = null;
-    try {
-      payments.value = await _repo.fetchPayments(groupId);
-    } catch (e) {
-      error.value = 'Could not load payments.';
-      debugPrint('[PaymentController] loadPayments error: $e');
-    } finally {
-      loading.value = false;
-    }
+  Future<void> createPayment(Map<String, dynamic> row) {
+    return _repository.createPayment(row);
   }
 
-  // ── Create ────────────────────────────────────────────────────────────────
-
-  Future<void> createPayment(PaymentModel payment) async {
-    loading.value = true;
-    error.value = null;
-    try {
-      await _repo.createPayment(payment);
-    } catch (e) {
-      error.value = 'Could not save payment.';
-      debugPrint('[PaymentController] createPayment error: $e');
-      rethrow;
-    } finally {
-      loading.value = false;
-    }
+  Future<void> updatePayment({
+    required String paymentId,
+    required Map<String, dynamic> fields,
+  }) {
+    return _repository.updatePayment(paymentId: paymentId, fields: fields);
   }
 
-  // ── Update ────────────────────────────────────────────────────────────────
-
-  Future<void> updatePayment(PaymentModel payment) async {
-    loading.value = true;
-    error.value = null;
-    try {
-      await _repo.updatePayment(payment);
-    } catch (e) {
-      error.value = 'Could not update payment.';
-      debugPrint('[PaymentController] updatePayment error: $e');
-      rethrow;
-    } finally {
-      loading.value = false;
-    }
+  Future<void> deletePayment(String paymentId) {
+    return _repository.deletePayment(paymentId);
   }
 
-  // ── Delete ────────────────────────────────────────────────────────────────
+  Future<List<Map<String, dynamic>>> getPaymentsByGroup(String groupId) {
+    return _repository.getPaymentsByGroup(groupId);
+  }
 
-  Future<void> deletePayment(String paymentId) async {
-    loading.value = true;
-    error.value = null;
-    try {
-      await _repo.deletePayment(paymentId);
-      payments.value =
-          payments.value.where((p) => p.paymentId != paymentId).toList();
-    } catch (e) {
-      error.value = 'Could not delete payment.';
-      debugPrint('[PaymentController] deletePayment error: $e');
-      rethrow;
-    } finally {
-      loading.value = false;
-    }
+  Future<Map<String, dynamic>?> getPayment(String paymentId) {
+    return _repository.getPayment(paymentId);
   }
 }

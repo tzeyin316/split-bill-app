@@ -7,8 +7,15 @@ class TaxExpenseRow {
   final DateTime date;
   final String description;
   final double myrAmount;
-  final String?
-      receiptPath; // online_path from receipt table; null = no receipt
+
+  /// local_path from the receipt table — the original picked/scanned file
+  /// still on-device, if it hasn't been cleaned up. Checked first: reading
+  /// this needs no network call and works offline.
+  final String? localPath;
+
+  /// online_path from the receipt table; null = never uploaded (or no
+  /// receipt at all — see hasReceipt for that distinction).
+  final String? receiptPath;
 
   const TaxExpenseRow({
     required this.expenseId,
@@ -16,10 +23,15 @@ class TaxExpenseRow {
     required this.date,
     required this.description,
     required this.myrAmount,
+    this.localPath,
     this.receiptPath,
   });
 
-  bool get hasReceipt => receiptPath != null && receiptPath!.isNotEmpty;
+  /// True if there's a receipt to show at all, from either source — a
+  /// receipt captured offline and not yet synced still counts.
+  bool get hasReceipt =>
+      (localPath != null && localPath!.isNotEmpty) ||
+      (receiptPath != null && receiptPath!.isNotEmpty);
 }
 
 /// One cap group shown as an expandable card.

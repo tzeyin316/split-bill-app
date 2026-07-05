@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/currency_api.dart';
+import '../controllers/group_controller.dart';
+import '../controllers/payment_controller.dart';
 import '../widgets/payment_form_widgets.dart';
 
 class AddPaymentPage extends StatefulWidget {
@@ -26,7 +27,6 @@ class AddPaymentPage extends StatefulWidget {
 }
 
 class _AddPaymentPageState extends State<AddPaymentPage> {
-  final _client = Supabase.instance.client;
   static const _uuid = Uuid();
 
   final _amountCtrl = TextEditingController();
@@ -99,12 +99,8 @@ class _AddPaymentPageState extends State<AddPaymentPage> {
 
   Future<void> _loadMembers() async {
     try {
-      final rows = await _client
-          .from('member')
-          .select('member_id, display_name, user_id')
-          .eq('group_id', widget.groupId)
-          .eq('status', 'active');
-      final list = List<Map<String, dynamic>>.from(rows as List);
+      final list =
+          await GroupController.instance.getMembersByGroup(widget.groupId);
       if (mounted) {
         setState(() {
           _members = list;
@@ -202,14 +198,15 @@ class _AddPaymentPageState extends State<AddPaymentPage> {
 
       final seed = widget.editSeed;
       if (seed != null) {
-        // Edit — update the existing row.
-        await _client
-            .from('payment')
-            .update(payload)
-            .eq('payment_id', seed.paymentId);
+        // Edit — update the existing row. Offline-first: writes locally
+        // immediately, best-effort push right after.
+        await PaymentController.instance.updatePayment(
+          paymentId: seed.paymentId,
+          fields: payload,
+        );
       } else {
-        // New — insert with a fresh UUID.
-        await _client.from('payment').insert({
+        // New — insert with a fresh UUID. Offline-first: same shape.
+        await PaymentController.instance.createPayment({
           'payment_id': _uuid.v4(),
           ...payload,
         });

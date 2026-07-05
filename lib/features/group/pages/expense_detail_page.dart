@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/expense_utils.dart';
 import '../../../core/widgets/confirm_delete_dialog.dart';
+import '../controllers/expense_controller.dart';
 import 'expense_sheet.dart';
 import '../widgets/expense_form_widgets.dart';
 
@@ -61,56 +62,25 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
 
   Future<void> _loadDetail() async {
     try {
-      final expenseRow = await _client
-          .from('expense')
-          .select(
-              'expense_id, date, description, category, total_amount, converted_amount, currency, paid_by, split_method, exchange_rate, income_tax_category, income_tax_member_id, discount, rounding')
-          .eq('expense_id', widget.item.id)
-          .maybeSingle();
-
-      final listResults = await Future.wait<List<dynamic>>([
-        _client
-            .from('item')
-            .select('item_id, item_name, quantity, unit_price, converted_price')
-            .eq('expense_id', widget.item.id),
-        _client
-            .from('tax')
-            .select('tax_id, tax_name, tax_rate, tax_amount, converted_tax_amt')
-            .eq('expense_id', widget.item.id),
-        _client
-            .from('split')
-            .select('debtor_id, amount_owed, converted_amt_owed')
-            .eq('expense_id', widget.item.id),
-      ]);
-
-      final receipt = await _client
-          .from('receipt')
-          .select('receipt_id, local_path, online_path')
-          .eq('expense_id', widget.item.id)
-          .maybeSingle();
-
-      // Load item_assignment rows for all items belonging to this expense.
-      final fetchedItems = List<Map<String, dynamic>>.from(listResults[0]);
-      final itemIds = fetchedItems.map((i) => i['item_id'] as String).toList();
-      Map<String, Map<String, double>> assignments = {};
-      if (itemIds.isNotEmpty) {
-        final assignRows = await _client
-            .from('item_assignment')
-            .select('item_id, member_id, quantity_assigned')
-            .inFilter('item_id', itemIds);
-        for (final row in List<Map<String, dynamic>>.from(assignRows as List)) {
-          final itemId = row['item_id'] as String;
-          final memberId = row['member_id'] as String;
-          final qty = (row['quantity_assigned'] as num).toDouble();
-          assignments.putIfAbsent(itemId, () => {})[memberId] = qty;
-        }
-      }
+      final detail =
+          await ExpenseController.instance.getExpenseDetail(widget.item.id);
+      final expenseRow = detail['expense'] as Map<String, dynamic>?;
+      final fetchedItems =
+          List<Map<String, dynamic>>.from(detail['items'] as List);
+      final fetchedTaxes =
+          List<Map<String, dynamic>>.from(detail['taxes'] as List);
+      final fetchedSplits =
+          List<Map<String, dynamic>>.from(detail['splits'] as List);
+      final receipt = detail['receipt'] as Map<String, dynamic>?;
+      final assignments =
+          detail['item_assignments'] as Map<String, Map<String, double>>;
 
       if (mounted) {
         setState(() {
-          // Update header fields from fresh DB row
+          // Update header fields from the local row (kept fresh by
+          // SyncService's expense pull).
           if (expenseRow != null) {
-            final e = expenseRow as Map<String, dynamic>;
+            final e = expenseRow;
             final paidById = e['paid_by'] as String? ?? _item.paidById;
             _item = ExpenseDetailArgs(
               id: _item.id,
@@ -134,13 +104,11 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
             );
           }
           _items = fetchedItems;
-          _taxes = List<Map<String, dynamic>>.from(listResults[1]);
-          _splits = List<Map<String, dynamic>>.from(listResults[2]);
+          _taxes = fetchedTaxes;
+          _splits = fetchedSplits;
           _itemAssignments = assignments;
-          _receiptOnlinePath =
-              (receipt as Map<String, dynamic>?)?['online_path'] as String?;
-          _receiptLocalPath =
-              (receipt as Map<String, dynamic>?)?['local_path'] as String?;
+          _receiptOnlinePath = receipt?['online_path'] as String?;
+          _receiptLocalPath = receipt?['local_path'] as String?;
           _loadingDetail = false;
         });
       }
@@ -255,11 +223,13 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
     if (!confirmed || !mounted) return;
 
     try {
-      await _client.from('split').delete().eq('expense_id', widget.item.id);
-      await _client.from('item').delete().eq('expense_id', widget.item.id);
-      await _client.from('tax').delete().eq('expense_id', widget.item.id);
-      await _client.from('receipt').delete().eq('expense_id', widget.item.id);
-      await _client.from('expense').delete().eq('expense_id', widget.item.id);
+      // ExpenseRepository handles the whole cascade (item_assignment → item
+      // → tax → split → receipt → expense) locally, and pushes a single
+      // delete for the expense row remotely — Supabase's own FK cascade
+      // takes care of the rest there. Works offline too: the delete is
+      // recorded locally immediately and retried by the next sync if the
+      // push fails.
+      await ExpenseController.instance.deleteExpense(widget.item.id);
 
       if (mounted) {
         widget.onDeleted();

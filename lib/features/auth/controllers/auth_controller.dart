@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../data/local/local_database.dart';
 import '../../../data/local/session_manager.dart';
+import '../../../data/repositories/profile_repository.dart';
 import '../../../data/services/sync_service.dart';
 
 class AuthResult {
@@ -19,6 +20,7 @@ class AuthController {
   static final AuthController instance = AuthController._();
 
   SupabaseClient get _client => Supabase.instance.client;
+  final _profileRepo = ProfileRepository.instance;
 
   User? get currentUser => _client.auth.currentUser;
   bool get isLoggedIn => currentUser != null;
@@ -49,8 +51,9 @@ class AuthController {
           ? user.createdAt
           : DateTime.now().toUtc().toIso8601String();
 
-      // 2. Mirror the exact same row into local SQLite database
-      await LocalDatabase.instance.insertProfile(
+      // 2. Supabase's own DB trigger already created the remote profile row
+      //    from the metadata above — just mirror the same values locally.
+      await _profileRepo.recordNewProfile(
         userId: user.id,
         username: name.trim(),
         email: email.trim(),
@@ -88,11 +91,20 @@ class AuthController {
         return const AuthResult.fail('Login failed. Please try again.');
       }
 
-      // 2. Fetch the existing profile row from Supabase.
-      await _syncProfileOnLogin(user);
+      // 2. Settle the profile — fetch it if it already exists remotely
+      //    (the normal case), or create a fallback row if it's genuinely
+      //    missing (e.g. a legacy account). Awaited: the profile should be
+      //    ready both remotely and locally before the caller proceeds to
+      //    the home screen.
+      await _profileRepo.ensureProfileExists(
+        userId: user.id,
+        defaultUsername:
+            (user.userMetadata?['username'] as String?) ?? user.email ?? 'User',
+        defaultEmail: user.email ?? '',
+      );
 
       await SessionManager.instance.touch();
-      // Pull all the user's groups, expenses, payments into local SQLite.
+      // Pull the rest — groups, expenses, payments — into local SQLite.
       // Fire-and-forget — don't block the UI waiting for the full pull.
       SyncService.instance.syncAll();
       return const AuthResult.ok();
@@ -128,58 +140,6 @@ class AuthController {
     // never sees another user's groups, expenses, or payments.
     await LocalDatabase.instance.clearAllLocalData();
     await SessionManager.instance.clear();
-  }
-
-  // ── Profile sync on login ─────────────────────────────────────────────────
-
-  /// Reads the profile row from Supabase public.profile and writes it to
-  /// local SQLite, preserving the original created_at from the database.
-  Future<void> _syncProfileOnLogin(User user) async {
-    try {
-      final row = await _client
-          .from('profile')
-          .select('user_id, username, email, created_at')
-          .eq('user_id', user.id)
-          .single(); // throws if row missing
-
-      final username = (row['username'] as String?) ?? '';
-      final email = (row['email'] as String?) ?? user.email ?? '';
-      final createdAt = (row['created_at'] as String?) ??
-          DateTime.now().toUtc().toIso8601String();
-
-      // Write to local SQLite — preserves the original created_at.
-      await LocalDatabase.instance.updateProfile(
-        userId: user.id,
-        username: username,
-        email: email,
-        createdAt: createdAt,
-      );
-    } catch (_) {
-      // Profile row missing (e.g. created before this schema) — write a
-      // best-effort row so the app doesn't break locally.
-      final meta = user.userMetadata;
-      final username = (meta?['username'] as String?) ?? user.email ?? 'User';
-      final createdAt = user.createdAt.isNotEmpty
-          ? user.createdAt
-          : DateTime.now().toUtc().toIso8601String();
-
-      // Also push to Supabase so the gap is filled.
-      try {
-        await _client.from('profile').upsert({
-          'user_id': user.id,
-          'username': username,
-          'email': user.email ?? '',
-          'created_at': createdAt,
-        });
-      } catch (_) {}
-
-      await LocalDatabase.instance.updateProfile(
-        userId: user.id,
-        username: username,
-        email: user.email ?? '',
-        createdAt: createdAt,
-      );
-    }
   }
 
   // ── User-friendly error messages ──────────────────────────────────────────

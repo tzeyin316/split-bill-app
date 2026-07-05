@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/confirm_delete_dialog.dart';
+import '../controllers/group_controller.dart';
 import 'group_activity_tab.dart';
 import 'group_home_tab.dart';
 import 'group_analysis_tab.dart';
@@ -90,6 +92,23 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
           ),
         ),
         PopupMenuItem<_GroupMenuAction>(
+          value: _GroupMenuAction.invite,
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: const Row(
+            children: [
+              Icon(Icons.person_add_alt_1_rounded,
+                  size: 16, color: AppColors.textPrimary),
+              SizedBox(width: 10),
+              Text('Invite Members',
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.textPrimary)),
+            ],
+          ),
+        ),
+        PopupMenuItem<_GroupMenuAction>(
           enabled: false,
           height: 1,
           padding: EdgeInsets.zero,
@@ -121,6 +140,9 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
       case _GroupMenuAction.edit:
         _openEditGroup();
         break;
+      case _GroupMenuAction.invite:
+        _showInviteDialog();
+        break;
       case _GroupMenuAction.leave:
         _confirmLeaveGroup();
         break;
@@ -141,6 +163,29 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
     );
   }
 
+  Future<void> _showInviteDialog() async {
+    // Local-first read — the group row (and its code) is already synced
+    // locally by the time this page can even be open.
+    final group = await GroupController.instance.getGroup(widget.groupId);
+    final code = group?['group_code'] as String?;
+
+    if (!mounted) return;
+
+    if (code == null || code.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('Could not load the group code. Please try again.')),
+      );
+      return;
+    }
+
+    showDialog(
+      context: context,
+      builder: (_) =>
+          _InviteCodeDialog(groupName: widget.groupName, code: code),
+    );
+  }
+
   Future<void> _confirmLeaveGroup() async {
     final confirmed = await ConfirmDeleteDialog.show(
       context,
@@ -154,24 +199,16 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
   }
 
   Future<void> _leaveGroup() async {
-    try {
-      final uid = Supabase.instance.client.auth.currentUser?.id;
-      if (uid == null) return;
+    final uid = Supabase.instance.client.auth.currentUser?.id;
+    if (uid == null) return;
 
-      await Supabase.instance.client
-          .from('member')
-          .update({'status': 'left'})
-          .eq('group_id', widget.groupId)
-          .eq('user_id', uid);
+    // GroupRepository already falls back to a local-only pending write if
+    // the remote update fails, so this always "succeeds" from here —
+    // leaving takes effect immediately either way.
+    await GroupController.instance
+        .leaveGroup(groupId: widget.groupId, userId: uid);
 
-      if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not leave group: ${e.toString()}')),
-        );
-      }
-    }
+    if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
   Widget _buildMoreMenuButton() {
@@ -393,7 +430,110 @@ class _FloatingNav extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// Invite code dialog
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _InviteCodeDialog extends StatelessWidget {
+  final String groupName;
+  final String code;
+
+  const _InviteCodeDialog({required this.groupName, required this.code});
+
+  Future<void> _copyCode(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: code));
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Code copied to clipboard')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: AppColors.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.10),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.group_add_rounded,
+                  color: AppColors.primary, size: 24),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Invite to "$groupName"',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Share this code so others can join the group.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 20),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              decoration: BoxDecoration(
+                color: AppColors.background,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Text(
+                code,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                  letterSpacing: 6,
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => _copyCode(context),
+                icon: const Icon(Icons.copy_rounded, size: 18),
+                label: const Text('Copy Code'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Close',
+                  style: TextStyle(color: AppColors.textSecondary)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // Group menu action enum
 // ─────────────────────────────────────────────────────────────────────────────
 
-enum _GroupMenuAction { edit, leave }
+enum _GroupMenuAction { edit, invite, leave }

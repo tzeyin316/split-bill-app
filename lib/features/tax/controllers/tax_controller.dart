@@ -1,5 +1,6 @@
 // tax_controller.dart
 
+import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -96,40 +97,70 @@ class TaxController {
   }
 
   Future<void> _fetchImage(TaxExpenseRow e) async {
-    try {
-      final signedUrl = await Supabase.instance.client.storage
-          .from(_bucket)
-          .createSignedUrl(e.receiptPath!, 60 * 60); // 1 hour
-
-      final response = await http.get(Uri.parse(signedUrl));
-      if (response.statusCode == 200) {
-        imageCache[e.expenseId] = response.bodyBytes;
-        // Notify listeners so receipt icons update
-        imagesLoading.notifyListeners();
-      }
-    } catch (err) {
-      debugPrint('[TaxController] image fetch failed for ${e.expenseId}: $err');
-      // Silently skip — viewer will fall back to on-demand signed URL
+    final bytes =
+        await _readReceiptBytes(e, signedUrlExpiry: const Duration(hours: 1));
+    if (bytes != null) {
+      imageCache[e.expenseId] = bytes;
+      // Notify listeners so receipt icons update
+      imagesLoading.notifyListeners();
     }
   }
 
   /// Called by viewer when an image wasn't cached (e.g. user tapped before
-  /// background fetch completed). Fetches on demand and caches the result.
+  /// background fetch completed, or neither source was available at the
+  /// time). Fetches on demand and caches the result. Returns null if
+  /// neither the local file nor the online copy is available — the viewer
+  /// should show "image not available" in that case.
   Future<Uint8List?> getOrFetchImage(TaxExpenseRow e) async {
     if (imageCache.containsKey(e.expenseId)) return imageCache[e.expenseId];
     if (!e.hasReceipt) return null;
+    final bytes =
+        await _readReceiptBytes(e, signedUrlExpiry: const Duration(minutes: 5));
+    if (bytes != null) imageCache[e.expenseId] = bytes;
+    return bytes;
+  }
+
+  /// Reads the receipt image bytes: local file first (no network, works
+  /// offline), falling back to a signed-URL download from Supabase Storage
+  /// if the local file is missing, unreadable, or was never there. Returns
+  /// null if neither source works — callers show "image not available".
+  Future<Uint8List?> _readReceiptBytes(
+    TaxExpenseRow e, {
+    required Duration signedUrlExpiry,
+  }) async {
+    // 1) Local file first — no network call, works offline.
+    final localPath = e.localPath;
+    if (localPath != null && localPath.isNotEmpty) {
+      try {
+        final file = File(localPath);
+        if (await file.exists()) {
+          return await file.readAsBytes();
+        }
+      } catch (err) {
+        debugPrint(
+            '[TaxController] local read failed for ${e.expenseId}: $err');
+        // Fall through to the online path below.
+      }
+    }
+
+    // 2) Online fallback — only if there's actually an online_path to try.
+    final onlinePath = e.receiptPath;
+    if (onlinePath == null || onlinePath.isEmpty) return null;
+
     try {
       final signedUrl = await Supabase.instance.client.storage
           .from(_bucket)
-          .createSignedUrl(e.receiptPath!, 60 * 5);
+          .createSignedUrl(onlinePath, signedUrlExpiry.inSeconds);
       final response = await http.get(Uri.parse(signedUrl));
       if (response.statusCode == 200) {
-        imageCache[e.expenseId] = response.bodyBytes;
         return response.bodyBytes;
       }
     } catch (err) {
-      debugPrint('[TaxController] on-demand fetch failed: $err');
+      debugPrint(
+          '[TaxController] online fetch failed for ${e.expenseId}: $err');
     }
+
+    // 3) Neither source worked.
     return null;
   }
 

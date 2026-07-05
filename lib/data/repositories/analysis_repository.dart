@@ -1,29 +1,46 @@
-// lib/features/group/repositories/analysis_repository.dart
+// lib/data/repositories/analysis_repository.dart
 
-import 'package:supabase_flutter/supabase_flutter.dart';
+import '../local/local_database.dart';
+import 'group_repository.dart';
+import 'expense_repository.dart';
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AnalysisRepository
+//
+// Analysis owns no table of its own — it's a pure aggregation over data
+// that GroupRepository/ExpenseRepository already own locally. So unlike
+// the domain repositories, this one has no LocalDataSource/RemoteDataSource
+// of its own; it reads through the peer repositories that do (same shape as
+// GroupHomeController reading through GroupController/ExpenseController for
+// its balance math — a cross-cutting computation isn't its own domain).
+//
+// Local-first, and now offline-capable for free: since expense/split data
+// is already synced into SQLite by ExpenseRepository, analysis works
+// without a network call, using whatever's currently on the device.
+// ─────────────────────────────────────────────────────────────────────────────
 
 class AnalysisRepository {
   AnalysisRepository._();
   static final AnalysisRepository instance = AnalysisRepository._();
 
-  SupabaseClient get _client => Supabase.instance.client;
+  final GroupRepository _groupRepo = GroupRepository.instance;
+  final ExpenseRepository _expenseRepo = ExpenseRepository.instance;
 
   // ── Member lookup ──────────────────────────────────────────────────────────
 
   /// Resolves the member_id for the logged-in user within the given group.
-  /// Returns null if the user has no member row in this group.
+  /// Returns null if the user has no active member row in this group.
   Future<String?> fetchMemberId({
     required String groupId,
     required String userId,
   }) async {
-    final row = await _client
-        .from('member')
-        .select('member_id')
-        .eq('group_id', groupId)
-        .eq('user_id', userId)
-        .eq('status', 'active')
-        .maybeSingle();
-    return row?['member_id'] as String?;
+    final members = await _groupRepo.getMembersByGroup(groupId);
+    for (final m in members) {
+      if (m['user_id'] == userId && m['status'] == 'active') {
+        return m['member_id'] as String?;
+      }
+    }
+    return null;
   }
 
   // ── Group totals ───────────────────────────────────────────────────────────
@@ -35,75 +52,68 @@ class AnalysisRepository {
     DateTime? start,
     DateTime? end,
   }) async {
-    var query = _client
-        .from('expense')
-        .select('category, converted_amount')
-        .eq('group_id', groupId);
-
-    if (start != null) {
-      query = query.gte('date', start.toIso8601String());
-    }
-    if (end != null) {
-      query = query.lte('date', end.toIso8601String());
-    }
-
-    final rows = await query;
-    return _aggregateByCategory(rows as List, 'converted_amount');
+    final expenses = await _expenseRepo.getExpensesByGroup(groupId);
+    final filtered = _filterByDateRange(expenses, start, end);
+    return _aggregateByCategory(filtered, 'converted_amount');
   }
 
   // ── My share totals ────────────────────────────────────────────────────────
 
   /// Returns sum of converted_amt_owed per category for the given member.
-  /// Joins split → expense to get category and apply date filter.
+  /// Scoped to the group's expenses first (which also gives category/date
+  /// for free), then splits for just those expense_ids — simpler than the
+  /// old remote join, which had to filter group_id/date in Dart anyway
+  /// because Supabase's client can't filter on joined columns directly.
   Future<Map<String, double>> fetchMyShareTotals({
     required String groupId,
     required String memberId,
     DateTime? start,
     DateTime? end,
   }) async {
-    // Supabase: select from split, join expense via expense_id foreign key
-    var query = _client
-        .from('split')
-        .select('converted_amt_owed, expense:expense_id(category, date, group_id)')
-        .eq('debtor_id', memberId);
+    final expenses = await _expenseRepo.getExpensesByGroup(groupId);
+    final filteredExpenses = _filterByDateRange(expenses, start, end);
 
-    final rows = (await query) as List;
+    final categoryByExpenseId = <String, String>{
+      for (final e in filteredExpenses)
+        e['expense_id'] as String: (e['category'] as String?) ?? 'Others',
+    };
+    final expenseIds = categoryByExpenseId.keys.toList();
 
-    // Filter in Dart: group_id match + date range (Supabase doesn't support
-    // filtering on joined columns directly in the JS client query builder)
-    final filtered = rows.where((row) {
-      final expense = row['expense'] as Map?;
-      if (expense == null) return false;
-      if (expense['group_id'] != groupId) return false;
+    final splits =
+        await LocalDatabase.instance.getSplitsByExpenseIds(expenseIds);
 
-      if (start != null || end != null) {
-        final dateStr = expense['date'] as String?;
-        if (dateStr == null) return false;
-        final date = DateTime.tryParse(dateStr);
-        if (date == null) return false;
-        if (start != null && date.isBefore(start)) return false;
-        if (end != null && date.isAfter(end)) return false;
-      }
-
-      return true;
-    }).toList();
-
-    // Build category → amount map
     final result = <String, double>{};
-    for (final row in filtered) {
-      final expense = row['expense'] as Map?;
-      final category = (expense?['category'] as String?) ?? 'Others';
-      final amount =
-          (row['converted_amt_owed'] as num?)?.toDouble() ?? 0.0;
+    for (final row in splits) {
+      if (row['debtor_id'] != memberId) continue;
+      final category =
+          categoryByExpenseId[row['expense_id'] as String] ?? 'Others';
+      final amount = (row['converted_amt_owed'] as num?)?.toDouble() ?? 0.0;
       result[category] = (result[category] ?? 0.0) + amount;
     }
     return result;
   }
 
-  // ── Helper ─────────────────────────────────────────────────────────────────
+  // ── Helpers ────────────────────────────────────────────────────────────────
+
+  List<Map<String, dynamic>> _filterByDateRange(
+    List<Map<String, dynamic>> rows,
+    DateTime? start,
+    DateTime? end,
+  ) {
+    if (start == null && end == null) return rows;
+    return rows.where((row) {
+      final dateStr = row['date'] as String?;
+      if (dateStr == null) return false;
+      final date = DateTime.tryParse(dateStr);
+      if (date == null) return false;
+      if (start != null && date.isBefore(start)) return false;
+      if (end != null && date.isAfter(end)) return false;
+      return true;
+    }).toList();
+  }
 
   Map<String, double> _aggregateByCategory(
-      List rows, String amountField) {
+      List<Map<String, dynamic>> rows, String amountField) {
     final result = <String, double>{};
     for (final row in rows) {
       final category = (row['category'] as String?) ?? 'Others';

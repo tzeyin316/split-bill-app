@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../data/services/currency_api.dart';
+import '../controllers/expense_controller.dart';
 import '../../../models/receipt_scan_result_model.dart';
 import '../../../core/theme/app_theme.dart';
 import '../widgets/expense_form_widgets.dart';
@@ -645,7 +646,48 @@ class _AddExpensePageState extends State<AddExpensePage> {
     });
     try {
       final expenseId = _uuid.v4();
-      await _writeExpense(expenseId);
+      final exchangeRate = _exchangeRate;
+      final totalAmount = expenseRound2(_grandTotal);
+      final convertedAmount = _isSameCurrency
+          ? totalAmount
+          : expenseRound2(_grandTotal * exchangeRate);
+      final myrAmount = await _computeMyrAmount(
+        totalAmount: totalAmount,
+        convertedAmount: convertedAmount,
+      );
+
+      final expenseRow = <String, dynamic>{
+        'expense_id': expenseId,
+        'group_id': widget.groupId,
+        'date': _date.toUtc().toIso8601String(),
+        'description': _descCtrl.text.trim(),
+        'category': _category,
+        'total_amount': totalAmount,
+        'currency': _currency,
+        'converted_amount': convertedAmount,
+        'exchange_rate': exchangeRate,
+        'split_method': _splitMethod,
+        'paid_by': _paidByMemberId,
+        'discount': expenseRound2(_discount),
+        'rounding': expenseRound2(_rounding),
+        'myr_amount': myrAmount,
+        'income_tax_category': _incomeTaxCategory,
+        'income_tax_member_id': _incomeTaxMemberId,
+      };
+
+      final children = _buildChildRows(expenseId, exchangeRate);
+
+      await ExpenseController.instance.createExpense(
+        expenseRow: expenseRow,
+        items: children.items,
+        taxes: children.taxes,
+        splits: children.splits,
+        assignments: children.assignments,
+        receiptLocalPath: (_receiptLocalPath != null && _receiptFile != null)
+            ? _receiptLocalPath
+            : null,
+      );
+
       if (mounted) {
         Navigator.pop(context);
         widget.onSaved();
@@ -680,8 +722,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
         convertedAmount: convertedAmount,
       );
 
-      // Update the parent expense row in-place
-      await _client.from('expense').update({
+      final expenseFields = <String, dynamic>{
         'date': _date.toUtc().toIso8601String(),
         'description': _descCtrl.text.trim(),
         'category': _category,
@@ -696,37 +737,26 @@ class _AddExpensePageState extends State<AddExpensePage> {
         'income_tax_category': _incomeTaxCategory,
         'income_tax_member_id': _incomeTaxMemberId,
         'myr_amount': myrAmount,
-      }).eq('expense_id', expenseId);
+      };
 
-      // Wipe and re-insert child rows.
-      // item_assignment has no direct expense_id column (its PK is
-      // item_id + member_id), so first look up which item_ids belong to
-      // this expense, then delete their assignment rows before the items
-      // themselves are deleted — otherwise we'd hit the item_assignment →
-      // item foreign-key constraint.
-      final existingItemRows = await _client
-          .from('item')
-          .select('item_id')
-          .eq('expense_id', expenseId);
-      final existingItemIds =
-          List<Map<String, dynamic>>.from(existingItemRows as List)
-              .map((r) => r['item_id'] as String)
-              .toList();
-      if (existingItemIds.isNotEmpty) {
-        await _client
-            .from('item_assignment')
-            .delete()
-            .inFilter('item_id', existingItemIds);
-      }
+      final children = _buildChildRows(expenseId, exchangeRate);
 
-      await Future.wait([
-        _client.from('item').delete().eq('expense_id', expenseId),
-        _client.from('tax').delete().eq('expense_id', expenseId),
-        _client.from('split').delete().eq('expense_id', expenseId),
-        _client.from('receipt').delete().eq('expense_id', expenseId),
-      ]);
-
-      await _writeChildren(expenseId);
+      // ExpenseRepository handles wiping the existing item/tax/split/receipt/
+      // item_assignment rows for this expense (each gets its own tombstone-
+      // or-hard-delete decision, since the expense itself isn't going away)
+      // before inserting this fresh set — same "wipe and reinsert" shape as
+      // before, now offline-first.
+      await ExpenseController.instance.updateExpense(
+        expenseId: expenseId,
+        expenseFields: expenseFields,
+        items: children.items,
+        taxes: children.taxes,
+        splits: children.splits,
+        assignments: children.assignments,
+        newReceiptLocalPath: (_receiptLocalPath != null && _receiptFile != null)
+            ? _receiptLocalPath
+            : null,
+      );
 
       if (mounted) {
         Navigator.pop(context);
@@ -769,42 +799,20 @@ class _AddExpensePageState extends State<AddExpensePage> {
 
   // ── Shared write helpers ────────────────────────────────────────────────────
 
-  Future<void> _writeExpense(String expenseId) async {
-    final exchangeRate = _exchangeRate;
-    final totalAmount = expenseRound2(_grandTotal);
-    final convertedAmount = _isSameCurrency
-        ? totalAmount
-        : expenseRound2(_grandTotal * exchangeRate);
-    final myrAmount = await _computeMyrAmount(
-      totalAmount: totalAmount,
-      convertedAmount: convertedAmount,
-    );
-
-    await _client.from('expense').insert({
-      'expense_id': expenseId,
-      'group_id': widget.groupId,
-      'date': _date.toUtc().toIso8601String(),
-      'description': _descCtrl.text.trim(),
-      'category': _category,
-      'total_amount': totalAmount,
-      'currency': _currency,
-      'converted_amount': convertedAmount,
-      'exchange_rate': exchangeRate,
-      'split_method': _splitMethod,
-      'paid_by': _paidByMemberId,
-      'discount': expenseRound2(_discount),
-      'rounding': expenseRound2(_rounding),
-      'myr_amount': myrAmount,
-      if (_incomeTaxCategory != null) 'income_tax_category': _incomeTaxCategory,
-      if (_incomeTaxMemberId != null)
-        'income_tax_member_id': _incomeTaxMemberId,
-    });
-
-    await _writeChildren(expenseId);
-  }
-
-  Future<void> _writeChildren(String expenseId) async {
-    final exchangeRate = _exchangeRate;
+  /// Builds the item/tax/split/item_assignment row maps from current form
+  /// state — pure data building, no I/O. The receipt is handled separately
+  /// (as a local path passed straight to ExpenseController) since its
+  /// upload only happens on push, not here.
+  ({
+    List<Map<String, dynamic>> items,
+    List<Map<String, dynamic>> taxes,
+    List<Map<String, dynamic>> splits,
+    List<Map<String, dynamic>> assignments,
+  }) _buildChildRows(String expenseId, double exchangeRate) {
+    final items = <Map<String, dynamic>>[];
+    final taxes = <Map<String, dynamic>>[];
+    final splits = <Map<String, dynamic>>[];
+    final assignments = <Map<String, dynamic>>[];
 
     // Items
     if (!_useTotal) {
@@ -814,7 +822,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
         final convertedPrice = _isSameCurrency
             ? unitPrice
             : expenseRound2(unitPrice * exchangeRate);
-        await _client.from('item').insert({
+        items.add({
           'item_id': item.id,
           'expense_id': expenseId,
           'item_name': item.nameCtrl.text.trim(),
@@ -838,7 +846,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
       final taxAmount = _taxAmountFor(tax);
       final convertedTaxAmt =
           _isSameCurrency ? taxAmount : expenseRound2(taxAmount * exchangeRate);
-      await _client.from('tax').insert({
+      taxes.add({
         'tax_id': taxId,
         'expense_id': expenseId,
         'tax_name': tax.nameCtrl.text.trim(),
@@ -857,7 +865,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
           final convertedAmtOwed = _isSameCurrency
               ? amountOwed
               : expenseRound2(amountOwed * exchangeRate);
-          await _client.from('split').insert({
+          splits.add({
             'split_id': _uuid.v4(),
             'expense_id': expenseId,
             'debtor_id': split.memberId,
@@ -873,7 +881,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
           final convertedAmtOwed = _isSameCurrency
               ? dynamicShare
               : expenseRound2(dynamicShare * exchangeRate);
-          await _client.from('split').insert({
+          splits.add({
             'split_id': _uuid.v4(),
             'expense_id': expenseId,
             'debtor_id': split.memberId,
@@ -896,7 +904,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
               double.tryParse(split.itemAssignments[item.id]?.text ?? '') ??
                   0.0;
           if (assignedQty > 0) {
-            await _client.from('item_assignment').insert({
+            assignments.add({
               'item_id': item.id,
               'member_id': split.memberId,
               'quantity_assigned': assignedQty,
@@ -906,33 +914,12 @@ class _AddExpensePageState extends State<AddExpensePage> {
       }
     }
 
-    // Receipt
-    if (_receiptLocalPath != null && _receiptFile != null) {
-      final receiptId = _uuid.v4();
-      final fileExt = _receiptLocalPath!.split('.').last.toLowerCase();
-      final storagePath = 'receipts/$expenseId/$receiptId.$fileExt';
-
-      String? onlinePath;
-      try {
-        final bytes = await _receiptFile!.readAsBytes();
-        await _client.storage.from('receipts').uploadBinary(
-              storagePath,
-              bytes,
-              fileOptions:
-                  FileOptions(contentType: 'image/$fileExt', upsert: false),
-            );
-        onlinePath = storagePath;
-      } catch (_) {
-        // Upload failed — still save locally
-      }
-
-      await _client.from('receipt').insert({
-        'receipt_id': receiptId,
-        'expense_id': expenseId,
-        'local_path': _receiptLocalPath,
-        'online_path': onlinePath,
-      });
-    }
+    return (
+      items: items,
+      taxes: taxes,
+      splits: splits,
+      assignments: assignments
+    );
   }
 
   // ── Misc handlers ────────────────────────────────────────────────────────────

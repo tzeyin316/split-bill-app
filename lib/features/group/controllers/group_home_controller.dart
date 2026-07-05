@@ -1,13 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 import '../../../core/utils/expense_utils.dart';
-import '../../../data/repositories/group_repository.dart';
-import '../../../data/repositories/payment_repository.dart';
+import '../../../data/local/local_database.dart';
+import 'expense_controller.dart';
+import 'payment_controller.dart';
+import 'group_controller.dart';
 
-// ── Debt edge data class (mirrors the private _DebtEdge in group_home_tab) ──
-// Kept here so group_home_tab can receive a typed list from this controller
-// once wired up. For now group_home_tab still owns its own _DebtEdge;
-// this mirrors the same shape for the controller layer.
+// ── Debt edge data class ────────────────────────────────────────────────────
 
 class DebtEdge {
   final String debtorId;
@@ -26,25 +26,35 @@ class DebtEdge {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// GroupDetailController
+// GroupHomeController
 //
-// Owns all heavy logic for a single open group:
-//   • loadBalances()           — debt simplification algorithm (from group_home_tab._load)
-//   • recordSettlementPayment()— quick-settle (from group_home_tab._recordPayment)
-//   • leaveGroup()             — status update (from group_detail_page._leaveGroup)
+// Owns the home tab's logic — the one place this math lives:
+//   • loadBalances()            — reads members/expenses/splits/payments
+//                                  locally, then runs the debt-simplification
+//                                  algorithm
+//   • recordSettlementPayment() — quick-settle from a computed debt edge
 //
-// State is exposed via ValueNotifier fields so Views can listen without GetX.
-// (GetX wiring is deferred — Views still call methods directly for now.)
+// Group-level concerns (leave group, rename, edit) are GroupController's
+// job, called directly by the pages that need them — this controller is
+// scoped to what the home tab shows: balances and debts, nothing else.
+//
+// NOT a singleton, unlike most other controllers in this app — its
+// ValueNotifiers hold state for one specific group, not one global/app-wide
+// concern. GroupHomeTab creates its own instance and disposes it, so
+// navigating between different groups' pages (which can leave a previous
+// group's page mounted-but-invisible on the Navigator stack) never risks
+// one group's tab showing another group's leftover balances.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class GroupDetailController {
-  GroupDetailController._();
-  static final GroupDetailController instance = GroupDetailController._();
+class GroupHomeController {
+  GroupHomeController();
 
-  final _groupRepo = GroupRepository.instance;
-  final _paymentRepo = PaymentRepository.instance;
+  final _groupController = GroupController.instance;
+  final _paymentController = PaymentController.instance;
+  static const _uuid = Uuid();
 
   SupabaseClient get _client => Supabase.instance.client;
+  String get _userId => _client.auth.currentUser?.id ?? '';
 
   // ── Exposed state ─────────────────────────────────────────────────────────
 
@@ -60,15 +70,13 @@ class GroupDetailController {
   final ValueNotifier<double> iAmOwed = ValueNotifier(0);
   final ValueNotifier<double> iOwe = ValueNotifier(0);
 
-  String get _userId => _client.auth.currentUser?.id ?? '';
-
   // ── loadBalances ──────────────────────────────────────────────────────────
   //
-  // Runs 4 Supabase queries in sequence:
-  //   1. members
-  //   2. expenses (for expense metrics + expense_ids)
-  //   3. splits   (scoped to those expense_ids)
-  //   4. payments (for balance netting)
+  // Reads locally (no network round trip):
+  //   1. members  — via GroupController
+  //   2. expenses — via ExpenseController (for expense metrics + expense_ids)
+  //   3. splits   — LocalDatabase.getSplitsByExpenseIds (scoped to those ids)
+  //   4. payments — via PaymentController (for balance netting)
   //
   // Then runs the greedy debt-simplification algorithm and updates all state.
 
@@ -78,30 +86,25 @@ class GroupDetailController {
 
     try {
       // 1. Members
-      final membersRaw = await _client
-          .from('member')
-          .select('member_id, display_name, user_id')
-          .eq('group_id', groupId);
+      final membersRaw = await _groupController.getMembersByGroup(groupId);
 
       final map = <String, String>{};
       String? myId;
-      for (final m in membersRaw as List) {
+      for (final m in membersRaw) {
         final mid = m['member_id'] as String;
         map[mid] = (m['display_name'] as String?) ?? 'Unknown';
         if ((m['user_id'] as String?) == _userId) myId = mid;
       }
 
       // 2. Expenses — metrics + expense IDs for split query
-      final expensesRaw = await _client
-          .from('expense')
-          .select('expense_id, converted_amount, total_amount, paid_by')
-          .eq('group_id', groupId);
+      final expensesRaw =
+          await ExpenseController.instance.getExpensesByGroup(groupId);
 
       double groupTotal = 0;
       double myTotal = 0;
       final expenseIds = <String>[];
 
-      for (final e in expensesRaw as List) {
+      for (final e in expensesRaw) {
         final amt =
             ((e['converted_amount'] ?? e['total_amount']) as num).toDouble();
         groupTotal += amt;
@@ -110,18 +113,11 @@ class GroupDetailController {
       }
 
       // 3. Splits
-      final splitsRaw = expenseIds.isEmpty
-          ? <dynamic>[]
-          : await _client
-              .from('split')
-              .select('debtor_id, creditor_id, converted_amt_owed')
-              .inFilter('expense_id', expenseIds);
+      final splitsRaw =
+          await LocalDatabase.instance.getSplitsByExpenseIds(expenseIds);
 
       // 4. Payments
-      final paymentsRaw = await _client
-          .from('payment')
-          .select('from_member_id, to_member_id, converted_amount')
-          .eq('group_id', groupId);
+      final paymentsRaw = await _paymentController.getPaymentsByGroup(groupId);
 
       // ── Net balances: net[a][b] = how much a owes b ──────────────────────
       final net = <String, Map<String, double>>{};
@@ -132,7 +128,7 @@ class GroupDetailController {
         net[debtor]![creditor] = (net[debtor]![creditor] ?? 0) + amount;
       }
 
-      for (final s in splitsRaw as List) {
+      for (final s in splitsRaw) {
         final debtor = s['debtor_id'] as String?;
         final creditor = s['creditor_id'] as String?;
         final amt = (s['converted_amt_owed'] as num?)?.toDouble() ?? 0;
@@ -140,7 +136,7 @@ class GroupDetailController {
         addOwed(debtor, creditor, amt);
       }
 
-      for (final p in paymentsRaw as List) {
+      for (final p in paymentsRaw) {
         final from = p['from_member_id'] as String?;
         final to = p['to_member_id'] as String?;
         if (from == null || to == null) continue;
@@ -242,7 +238,7 @@ class GroupDetailController {
       iOwe.value = iOweTotal;
       error.value = null;
     } catch (e) {
-      debugPrint('[GroupDetailController] loadBalances error: $e');
+      debugPrint('[GroupHomeController] loadBalances error: $e');
       error.value = 'Could not load balances.';
     } finally {
       loading.value = false;
@@ -257,22 +253,19 @@ class GroupDetailController {
     required String groupId,
     required String currency,
   }) async {
-    await _paymentRepo.createSettlementPayment(
-      fromMemberId: debt.debtorId,
-      toMemberId: debt.creditorId,
-      groupId: groupId,
-      amount: expenseRound2(amount),
-      currency: currency,
-    );
-  }
-
-  // ── leaveGroup ────────────────────────────────────────────────────────────
-
-  Future<void> leaveGroup({
-    required String groupId,
-    required String userId,
-  }) async {
-    await _groupRepo.leaveGroup(groupId: groupId, userId: userId);
+    final roundedAmount = expenseRound2(amount);
+    await _paymentController.createPayment({
+      'payment_id': _uuid.v4(),
+      'from_member_id': debt.debtorId,
+      'to_member_id': debt.creditorId,
+      'group_id': groupId,
+      'description': 'Settlement',
+      'ori_amount': roundedAmount,
+      'converted_amount': roundedAmount,
+      'currency': currency,
+      'exchange_rate': 1.0,
+      'payment_date': DateTime.now().toUtc().toIso8601String(),
+    });
   }
 
   // ── Cleanup ───────────────────────────────────────────────────────────────
@@ -287,5 +280,17 @@ class GroupDetailController {
     groupExpenses.value = 0;
     iAmOwed.value = 0;
     iOwe.value = 0;
+  }
+
+  void dispose() {
+    loading.dispose();
+    error.dispose();
+    debts.dispose();
+    memberMap.dispose();
+    myMemberId.dispose();
+    myExpenses.dispose();
+    groupExpenses.dispose();
+    iAmOwed.dispose();
+    iOwe.dispose();
   }
 }

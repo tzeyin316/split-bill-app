@@ -8,6 +8,8 @@ import '../../../data/services/currency_api.dart';
 import '../../../data/services/receipt_scan_api.dart';
 import '../../../models/receipt_scan_result_model.dart';
 import '../../tax/controllers/tax_controller.dart';
+import '../controllers/expense_controller.dart';
+import '../controllers/group_controller.dart';
 import 'expense_sheet.dart';
 import 'expense_detail_page.dart';
 import 'payment_sheet.dart';
@@ -93,15 +95,13 @@ class GroupActivityTabState extends State<GroupActivityTab> {
     });
     try {
       // ── Members ───────────────────────────────────────────────────────────
-      final membersRaw = await _client
-          .from('member')
-          .select('member_id, display_name, user_id')
-          .eq('group_id', widget.groupId);
+      final membersRaw =
+          await GroupController.instance.getMembersByGroup(widget.groupId);
 
       final memberMap = <String, String>{};
       final memberUserMap = <String, String>{};
       String? myMemberId;
-      for (final m in membersRaw as List) {
+      for (final m in membersRaw) {
         final mid = m['member_id'] as String;
         memberMap[mid] = (m['display_name'] as String?) ?? 'Unknown';
         if (m['user_id'] != null) memberUserMap[mid] = m['user_id'] as String;
@@ -109,12 +109,8 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       }
 
       // ── Expenses ──────────────────────────────────────────────────────────
-      final expensesRaw = await _client
-          .from('expense')
-          .select(
-              'expense_id, date, description, category, total_amount, converted_amount, currency, paid_by, split_method, exchange_rate, income_tax_category, income_tax_member_id, discount, rounding')
-          .eq('group_id', widget.groupId)
-          .order('date', ascending: false);
+      final expensesRaw =
+          await ExpenseController.instance.getExpensesByGroup(widget.groupId);
 
       // ── Payments ──────────────────────────────────────────────────────────
       final paymentsRaw = await _client
@@ -127,7 +123,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       // ── Build feed ────────────────────────────────────────────────────────
       final items = <_FeedItem>[];
 
-      for (final e in expensesRaw as List) {
+      for (final e in expensesRaw) {
         final convertedAmt =
             (e['converted_amount'] ?? e['total_amount']) as num;
         items.add(_FeedItem.expense(
