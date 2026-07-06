@@ -11,6 +11,7 @@ class AppConstants {
 
   // ── SharedPreferences keys ────────────────────────────────────────────────
   static const prefLastActiveAt = 'last_active_at';
+  static const prefCoachMarkSeenPrefix = 'coach_mark_seen_';
 
   // ── SQLite ────────────────────────────────────────────────────────────────
   static const localDbName = 'kongsilah.db';

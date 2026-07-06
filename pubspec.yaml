@@ -22,9 +22,6 @@ dependencies:
   # Local SQLite storage
   sqflite: ^2.3.3+1
   path: ^1.9.0
-
-  # Session / shared preferences
-  shared_preferences: ^2.3.2
   
   syncfusion_flutter_charts: ^33.2.10
   provider: ^6.1.2
@@ -43,6 +40,9 @@ dependencies:
 
   # Navigation
   go_router: ^14.2.7
+
+  tutorial_coach_mark: ^1.2.8
+  shared_preferences: ^2.5.5
 
   cupertino_icons: ^1.0.6
 

@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/expense_utils.dart';
+import '../../../core/widgets/info_tooltip.dart';
+import '../../onboarding/controllers/coach_mark_controller.dart';
+import '../../onboarding/widgets/coach_mark_content.dart';
 import '../../profile/controllers/profile_controller.dart';
 import '../controllers/group_controller.dart';
 
 class CreateGroupPage extends StatefulWidget {
-  const CreateGroupPage({super.key});
+  final bool showTutorial;
+  const CreateGroupPage({super.key, this.showTutorial = false});
 
   @override
   State<CreateGroupPage> createState() => _CreateGroupPageState();
@@ -20,6 +25,11 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
 
   bool _loading = false;
   String? _errorMessage;
+
+  // Coach mark targets — see _maybeShowCoachMark().
+  final _titleKey = GlobalKey();
+  final _currencyKey = GlobalKey();
+  final _participantsKey = GlobalKey();
 
   @override
   void initState() {
@@ -47,7 +57,105 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
       setState(() {
         _memberCtrls.add(TextEditingController(text: initialName));
       });
+      _maybeShowCoachMark();
     }
+  }
+
+  Future<void> _maybeShowCoachMark() async {
+    if (!mounted) return;
+    // Arriving from the group-list guided tour always shows this tutorial,
+    // regardless of whether it's been seen before — keeps the connected
+    // tour feeling continuous even on a repeat visitor.
+    if (widget.showTutorial) {
+      _showCoachMarkTutorial();
+      return;
+    }
+    final seen = await CoachMarkController.instance
+        .hasSeen(CoachMarkController.createGroup);
+    if (seen || !mounted) return;
+    _showCoachMarkTutorial();
+  }
+
+  void _showCoachMarkTutorial() {
+    // Wait for the frame after setState so the GlobalKeys below are
+    // actually attached to laid-out widgets before TutorialCoachMark
+    // tries to measure them.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      TutorialCoachMark(
+        targets: [
+          TargetFocus(
+            identify: 'title',
+            keyTarget: _titleKey,
+            shape: ShapeLightFocus.RRect,
+            radius: 10,
+            contents: [
+              TargetContent(
+                align: ContentAlign.bottom,
+                child: const CoachMarkContent(
+                  step: 1,
+                  totalSteps: 3,
+                  title: 'Name your group',
+                  description:
+                      'Give the group a short, recognizable title — like a '
+                      'trip name or household name.',
+                ),
+              ),
+            ],
+          ),
+          TargetFocus(
+            identify: 'currency',
+            keyTarget: _currencyKey,
+            shape: ShapeLightFocus.RRect,
+            radius: 10,
+            contents: [
+              TargetContent(
+                align: ContentAlign.bottom,
+                child: const CoachMarkContent(
+                  step: 2,
+                  totalSteps: 3,
+                  title: 'Base currency',
+                  description:
+                      'Pick the currency this group tracks expenses in. '
+                      'Anything paid in another currency gets converted to '
+                      'this one for splitting and reports.',
+                ),
+              ),
+            ],
+          ),
+          TargetFocus(
+            identify: 'participants',
+            keyTarget: _participantsKey,
+            shape: ShapeLightFocus.RRect,
+            radius: 14,
+            contents: [
+              TargetContent(
+                align: ContentAlign.top,
+                child: const CoachMarkContent(
+                  step: 3,
+                  totalSteps: 3,
+                  title: 'Add everyone in the group',
+                  description:
+                      'The first field is already filled in with your own '
+                      'name. Tap "+ Add" below it to add each other '
+                      'person — even if they haven\'t signed up yet, they '
+                      'can claim their name later using the group code.',
+                ),
+              ),
+            ],
+          ),
+        ],
+        colorShadow: Colors.black,
+        opacityShadow: 0.8,
+        onFinish: () => CoachMarkController.instance
+            .markSeen(CoachMarkController.createGroup),
+        onSkip: () {
+          CoachMarkController.instance
+              .markSeen(CoachMarkController.createGroup);
+          return true;
+        },
+      ).show(context: context);
+    });
   }
 
   @override
@@ -140,44 +248,60 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
                   // ── Title ────────────────────────────────────────────────────
                   const _Label('Title'),
                   const SizedBox(height: 8),
-                  TextField(
-                    controller: _titleCtrl,
-                    textInputAction: TextInputAction.done,
-                    style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textPrimary),
-                    decoration: InputDecoration(
-                      hintText: 'E.g. KL Trip',
-                      hintStyle: const TextStyle(
-                          color: AppColors.textHint, fontSize: 14),
-                      filled: true,
-                      fillColor: AppColors.surface,
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 14),
-                      border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide:
-                              const BorderSide(color: AppColors.border)),
-                      enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide:
-                              const BorderSide(color: AppColors.border)),
-                      focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: const BorderSide(
-                              color: AppColors.charcoal, width: 1.5)),
+                  Container(
+                    key: _titleKey,
+                    child: TextField(
+                      controller: _titleCtrl,
+                      textInputAction: TextInputAction.done,
+                      style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textPrimary),
+                      decoration: InputDecoration(
+                        hintText: 'E.g. KL Trip',
+                        hintStyle: const TextStyle(
+                            color: AppColors.textHint, fontSize: 14),
+                        filled: true,
+                        fillColor: AppColors.surface,
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14, vertical: 14),
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide:
+                                const BorderSide(color: AppColors.border)),
+                        enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide:
+                                const BorderSide(color: AppColors.border)),
+                        focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(
+                                color: AppColors.charcoal, width: 1.5)),
+                      ),
                     ),
                   ),
 
                   const SizedBox(height: 24),
 
                   // ── Currency ─────────────────────────────────────────────────
-                  const _Label('Currency'),
+                  Row(
+                    children: [
+                      const _Label('Currency'),
+                      const SizedBox(width: 6),
+                      const InfoTooltip(
+                        message:
+                            'Expenses paid in other currencies are converted '
+                            'to this one for splitting and reports.',
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 8),
-                  _CurrencyDropdown(
-                    value: _selectedCurrency,
-                    onChanged: (v) => setState(() => _selectedCurrency = v!),
+                  Container(
+                    key: _currencyKey,
+                    child: _CurrencyDropdown(
+                      value: _selectedCurrency,
+                      onChanged: (v) => setState(() => _selectedCurrency = v!),
+                    ),
                   ),
 
                   const SizedBox(height: 24),
@@ -186,6 +310,7 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
                   const _Label('Participants'),
                   const SizedBox(height: 8),
                   Container(
+                    key: _participantsKey,
                     decoration: BoxDecoration(
                       color: AppColors.surface,
                       borderRadius: BorderRadius.circular(14),

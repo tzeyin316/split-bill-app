@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/info_tooltip.dart';
+import '../../onboarding/controllers/coach_mark_controller.dart';
+import '../../onboarding/widgets/coach_mark_content.dart';
 import '../controllers/group_controller.dart';
 
 class JoinGroupPage extends StatefulWidget {
@@ -23,6 +27,9 @@ class _JoinGroupPageState extends State<JoinGroupPage> {
   List<dynamic> _allMembers = [];
   List<dynamic> _unclaimedMembers = [];
   String? _selectedMemberId;
+
+  // Coach mark target — see _maybeShowCoachMark().
+  final _memberPickerKey = GlobalKey();
 
   @override
   void dispose() {
@@ -53,9 +60,51 @@ class _JoinGroupPageState extends State<JoinGroupPage> {
         _allMembers = data['all_members'] as List<dynamic>;
         _unclaimedMembers = data['unclaimed_members'] as List<dynamic>;
       });
+      if (_unclaimedMembers.isNotEmpty) _maybeShowCoachMark();
     } else {
       setState(() => _errorMessage = result.errorMessage);
     }
+  }
+
+  Future<void> _maybeShowCoachMark() async {
+    final seen = await CoachMarkController.instance
+        .hasSeen(CoachMarkController.joinGroup);
+    if (seen || !mounted) return;
+
+    // The member-picker list only exists in the tree once a lookup has
+    // succeeded, so this can only run from here (not initState).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      TutorialCoachMark(
+        targets: [
+          TargetFocus(
+            identify: 'member_picker',
+            keyTarget: _memberPickerKey,
+            shape: ShapeLightFocus.RRect,
+            radius: 14,
+            contents: [
+              TargetContent(
+                align: ContentAlign.top,
+                child: const CoachMarkContent(
+                  title: 'Claim your name',
+                  description:
+                      'This list only shows names not yet claimed by anyone '
+                      'else. Pick the one the group creator added for you.',
+                ),
+              ),
+            ],
+          ),
+        ],
+        colorShadow: Colors.black,
+        opacityShadow: 0.8,
+        onFinish: () => CoachMarkController.instance
+            .markSeen(CoachMarkController.joinGroup),
+        onSkip: () {
+          CoachMarkController.instance.markSeen(CoachMarkController.joinGroup);
+          return true;
+        },
+      ).show(context: context);
+    });
   }
 
   Future<void> _onJoin() async {
@@ -166,12 +215,21 @@ class _JoinGroupPageState extends State<JoinGroupPage> {
           const SizedBox(height: 12),
 
           // ── Code input ───────────────────────────────────────────────
-          const Text(
-            'Please insert the group code',
-            style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textSecondary),
+          Row(
+            children: [
+              const Text(
+                'Please insert the group code',
+                style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.textSecondary),
+              ),
+              const SizedBox(width: 6),
+              const InfoTooltip(
+                message:
+                    'Looking up a group code requires an internet connection.',
+              ),
+            ],
           ),
           const SizedBox(height: 14),
 
@@ -265,125 +323,135 @@ class _JoinGroupPageState extends State<JoinGroupPage> {
             const SizedBox(height: 24),
 
             // Member picker
-            const Text(
-              'Join as who?',
-              style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary),
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              'Select your name from the list below.',
-              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-            ),
-            const SizedBox(height: 12),
-
-            if (_unclaimedMembers.isEmpty)
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
+            Column(
+              key: _memberPickerKey,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Join as who?',
+                  style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary),
                 ),
-                child: const Text(
-                  'All member slots in this group have been claimed.',
+                const SizedBox(height: 4),
+                const Text(
+                  'Select your name from the list below.',
                   style:
-                      TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                      TextStyle(fontSize: 12, color: AppColors.textSecondary),
                 ),
-              )
-            else
-              Container(
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.border, width: 0.8),
-                ),
-                child: Column(
-                  children: List.generate(_unclaimedMembers.length, (i) {
-                    final m = _unclaimedMembers[i];
-                    final mId = m['member_id'] as String;
-                    final name = m['display_name'] as String? ?? 'Member';
-                    final selected = mId == _selectedMemberId;
+                const SizedBox(height: 12),
+                if (_unclaimedMembers.isEmpty)
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: const Text(
+                      'All member slots in this group have been claimed.',
+                      style: TextStyle(
+                          fontSize: 13, color: AppColors.textSecondary),
+                    ),
+                  )
+                else
+                  Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.border, width: 0.8),
+                    ),
+                    child: Column(
+                      children: List.generate(_unclaimedMembers.length, (i) {
+                        final m = _unclaimedMembers[i];
+                        final mId = m['member_id'] as String;
+                        final name = m['display_name'] as String? ?? 'Member';
+                        final selected = mId == _selectedMemberId;
 
-                    return Column(
-                      children: [
-                        Material(
-                          color: Colors.transparent,
-                          child: InkWell(
-                            borderRadius: BorderRadius.only(
-                              topLeft: Radius.circular(i == 0 ? 14 : 0),
-                              topRight: Radius.circular(i == 0 ? 14 : 0),
-                              bottomLeft: Radius.circular(
-                                  i == _unclaimedMembers.length - 1 ? 14 : 0),
-                              bottomRight: Radius.circular(
-                                  i == _unclaimedMembers.length - 1 ? 14 : 0),
-                            ),
-                            onTap: () =>
-                                setState(() => _selectedMemberId = mId),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 16, vertical: 14),
-                              child: Row(
-                                children: [
-                                  // Avatar
-                                  Container(
-                                    width: 34,
-                                    height: 34,
-                                    decoration: BoxDecoration(
-                                      color: selected
-                                          ? AppColors.primary
-                                              .withValues(alpha: 0.15)
-                                          : AppColors.surfaceVariant,
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: Center(
-                                      child: Text(
-                                        name.isNotEmpty
-                                            ? name[0].toUpperCase()
-                                            : '?',
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
+                        return Column(
+                          children: [
+                            Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.only(
+                                  topLeft: Radius.circular(i == 0 ? 14 : 0),
+                                  topRight: Radius.circular(i == 0 ? 14 : 0),
+                                  bottomLeft: Radius.circular(
+                                      i == _unclaimedMembers.length - 1
+                                          ? 14
+                                          : 0),
+                                  bottomRight: Radius.circular(
+                                      i == _unclaimedMembers.length - 1
+                                          ? 14
+                                          : 0),
+                                ),
+                                onTap: () =>
+                                    setState(() => _selectedMemberId = mId),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 16, vertical: 14),
+                                  child: Row(
+                                    children: [
+                                      // Avatar
+                                      Container(
+                                        width: 34,
+                                        height: 34,
+                                        decoration: BoxDecoration(
                                           color: selected
                                               ? AppColors.primary
-                                              : AppColors.textSecondary,
+                                                  .withValues(alpha: 0.15)
+                                              : AppColors.surfaceVariant,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: Center(
+                                          child: Text(
+                                            name.isNotEmpty
+                                                ? name[0].toUpperCase()
+                                                : '?',
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w600,
+                                              color: selected
+                                                  ? AppColors.primary
+                                                  : AppColors.textSecondary,
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Text(name,
+                                            style: TextStyle(
+                                              fontSize: 14,
+                                              fontWeight: selected
+                                                  ? FontWeight.w600
+                                                  : FontWeight.w400,
+                                              color: AppColors.textPrimary,
+                                            )),
+                                      ),
+                                      if (selected)
+                                        const Icon(Icons.check_circle_rounded,
+                                            color: AppColors.primary, size: 18),
+                                    ],
                                   ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Text(name,
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: selected
-                                              ? FontWeight.w600
-                                              : FontWeight.w400,
-                                          color: AppColors.textPrimary,
-                                        )),
-                                  ),
-                                  if (selected)
-                                    const Icon(Icons.check_circle_rounded,
-                                        color: AppColors.primary, size: 18),
-                                ],
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                        if (i < _unclaimedMembers.length - 1)
-                          const Divider(
-                              height: 1,
-                              thickness: 0.8,
-                              indent: 16,
-                              endIndent: 16,
-                              color: AppColors.border),
-                      ],
-                    );
-                  }),
-                ),
-              ),
+                            if (i < _unclaimedMembers.length - 1)
+                              const Divider(
+                                  height: 1,
+                                  thickness: 0.8,
+                                  indent: 16,
+                                  endIndent: 16,
+                                  color: AppColors.border),
+                          ],
+                        );
+                      }),
+                    ),
+                  ),
+              ],
+            ),
 
             const SizedBox(height: 24),
 

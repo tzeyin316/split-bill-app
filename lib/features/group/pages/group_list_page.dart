@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/sync_service.dart';
+import '../../onboarding/controllers/coach_mark_controller.dart';
+import '../../onboarding/widgets/coach_mark_content.dart';
 import '../../profile/controllers/profile_controller.dart';
 import '../controllers/group_controller.dart';
 import 'create_group_page.dart';
@@ -19,6 +22,9 @@ class GroupListPage extends StatefulWidget {
 class _GroupListPageState extends State<GroupListPage> {
   List<Map<String, dynamic>> _groups = [];
   bool _loading = true;
+
+  // Coach mark target — see _maybeShowCoachMark().
+  final _fabKey = GlobalKey();
 
   @override
   void initState() {
@@ -42,23 +48,83 @@ class _GroupListPageState extends State<GroupListPage> {
     }
     final userId = Supabase.instance.client.auth.currentUser?.id ?? '';
     final groups = await GroupController.instance.loadMyGroups(userId);
-    if (mounted)
+    if (mounted) {
       setState(() {
         _groups = groups;
         _loading = false;
       });
+      if (_groups.isEmpty) _maybeShowCoachMark();
+    }
   }
 
-  void _showAddGroupSheet() {
+  Future<void> _maybeShowCoachMark() async {
+    final seen = await CoachMarkController.instance
+        .hasSeen(CoachMarkController.groupList);
+    if (seen || !mounted) return;
+    _showCoachMarkTutorial();
+  }
+
+  /// Builds and shows the group-list tutorial unconditionally — used both
+  /// by the first-time auto-check above and by the manual "bulb" button,
+  /// so tapping the bulb always replays it regardless of hasSeen.
+  void _showCoachMarkTutorial() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      TutorialCoachMark(
+        targets: [
+          TargetFocus(
+            identify: 'add_group_fab',
+            keyTarget: _fabKey,
+            shape: ShapeLightFocus.RRect,
+            radius: 14,
+            // Only tapping the button itself advances — not tapping
+            // elsewhere on the dimmed overlay.
+            enableOverlayTab: false,
+            enableTargetTab: true,
+            contents: [
+              TargetContent(
+                align: ContentAlign.top,
+                child: const CoachMarkContent(
+                  title: 'Create or join a group',
+                  description:
+                      'Tap the button below to start a new group, or join '
+                      'one using a code shared by a friend.',
+                  hint: 'Tap the button to continue',
+                ),
+              ),
+            ],
+          ),
+        ],
+        colorShadow: Colors.black,
+        opacityShadow: 0.8,
+        // Tapping the spotlighted FAB doesn't reach the real InkWell
+        // underneath (the overlay intercepts it), so open the actual sheet
+        // here — "like usual" — and continue the tour inside it.
+        onClickTarget: (_) => _showAddGroupSheet(showTutorial: true),
+        onFinish: () => CoachMarkController.instance
+            .markSeen(CoachMarkController.groupList),
+        onSkip: () {
+          CoachMarkController.instance.markSeen(CoachMarkController.groupList);
+          return true;
+        },
+      ).show(context: context);
+    });
+  }
+
+  void _showAddGroupSheet({bool showTutorial = false}) {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (_) => _AddGroupSheet(
+        showTutorial: showTutorial,
         onCreateTap: () {
           Navigator.pop(context);
-          Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const CreateGroupPage()))
-              .then((_) => _loadGroups());
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => CreateGroupPage(showTutorial: showTutorial),
+            ),
+          ).then((_) => _loadGroups());
         },
         onJoinTap: () {
           Navigator.pop(context);
@@ -83,6 +149,7 @@ class _GroupListPageState extends State<GroupListPage> {
                 builder: (_, username, __) => _GroupHeader(
                   firstName: username ?? '',
                   groupCount: _loading ? 0 : _groups.length,
+                  onHelpTap: _showCoachMarkTutorial,
                 ),
               ),
               Expanded(
@@ -134,6 +201,7 @@ class _GroupListPageState extends State<GroupListPage> {
             right: 20,
             bottom: 24,
             child: Material(
+              key: _fabKey,
               color: AppColors.primary,
               elevation: 4,
               shadowColor: AppColors.primary.withValues(alpha: 0.3),
@@ -160,7 +228,12 @@ class _GroupListPageState extends State<GroupListPage> {
 class _GroupHeader extends StatelessWidget {
   final String firstName;
   final int groupCount;
-  const _GroupHeader({required this.firstName, required this.groupCount});
+  final VoidCallback onHelpTap;
+  const _GroupHeader({
+    required this.firstName,
+    required this.groupCount,
+    required this.onHelpTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -171,30 +244,46 @@ class _GroupHeader extends StatelessWidget {
       padding: EdgeInsets.only(
         top: MediaQuery.of(context).padding.top + 20,
         left: 20,
-        right: 20,
+        right: 8,
         bottom: 16,
       ),
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'Hey $name !',
-            style: GoogleFonts.inter(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Hey $name !',
+                  style: GoogleFonts.inter(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  groupCount == 0
+                      ? 'No groups yet — create one to get started.'
+                      : groupCount == 1
+                          ? 'You have 1 active group.'
+                          : 'You have $groupCount active groups.',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: AppColors.textSecondary,
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 4),
-          Text(
-            groupCount == 0
-                ? 'No groups yet — create one to get started.'
-                : groupCount == 1
-                    ? 'You have 1 active group.'
-                    : 'You have $groupCount active groups.',
-            style: const TextStyle(
-              fontSize: 13,
+          IconButton(
+            onPressed: onHelpTap,
+            tooltip: 'Show tips',
+            icon: const Icon(
+              Icons.lightbulb_outline_rounded,
               color: AppColors.textSecondary,
+              size: 22,
             ),
           ),
         ],
@@ -274,33 +363,37 @@ class _EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 60,
-            height: 60,
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.10),
-              shape: BoxShape.circle,
+      child: GestureDetector(
+        onTap: onAddTap,
+        behavior: HitTestBehavior.opaque,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 60,
+              height: 60,
+              decoration: BoxDecoration(
+                color: AppColors.primary.withValues(alpha: 0.10),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.group_add_rounded,
+                  color: AppColors.primary, size: 28),
             ),
-            child: const Icon(Icons.group_add_rounded,
-                color: AppColors.primary, size: 28),
-          ),
-          const SizedBox(height: 16),
-          const Text('No groups yet',
+            const SizedBox(height: 16),
+            const Text('No groups yet',
+                style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary)),
+            const SizedBox(height: 6),
+            const Text(
+              'Create or join a group to start\nsplitting bills with friends.',
+              textAlign: TextAlign.center,
               style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary)),
-          const SizedBox(height: 6),
-          const Text(
-            'Create or join a group to start\nsplitting bills with friends.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-                fontSize: 13, color: AppColors.textSecondary, height: 1.5),
-          ),
-        ],
+                  fontSize: 13, color: AppColors.textSecondary, height: 1.5),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -308,10 +401,105 @@ class _EmptyState extends StatelessWidget {
 
 // ── Bottom Sheet ──────────────────────────────────────────────────────────────
 
-class _AddGroupSheet extends StatelessWidget {
+class _AddGroupSheet extends StatefulWidget {
   final VoidCallback onCreateTap;
   final VoidCallback onJoinTap;
-  const _AddGroupSheet({required this.onCreateTap, required this.onJoinTap});
+  final bool showTutorial;
+  const _AddGroupSheet({
+    required this.onCreateTap,
+    required this.onJoinTap,
+    this.showTutorial = false,
+  });
+
+  @override
+  State<_AddGroupSheet> createState() => _AddGroupSheetState();
+}
+
+class _AddGroupSheetState extends State<_AddGroupSheet> {
+  // Coach mark targets — only used when widget.showTutorial is true.
+  final _createKey = GlobalKey();
+  final _joinKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.showTutorial) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        TutorialCoachMark(
+          targets: [
+            // Join is explained first, informationally — tapping the row
+            // or tapping elsewhere both just advance, neither navigates.
+            TargetFocus(
+              identify: 'join_option',
+              keyTarget: _joinKey,
+              shape: ShapeLightFocus.RRect,
+              radius: 12,
+              // Tighter than the default 10 — the row's own internal
+              // padding already makes the target tall, so this keeps the
+              // highlight hugging the row instead of spilling further down.
+              paddingFocus: 4,
+              enableOverlayTab: true,
+              enableTargetTab: true,
+              contents: [
+                TargetContent(
+                  align: ContentAlign.top,
+                  child: const CoachMarkContent(
+                    step: 1,
+                    totalSteps: 2,
+                    title: 'Already in a group?',
+                    description:
+                        'Use a code shared by a friend to join a group '
+                        'they\'ve already created.',
+                    hint: 'Tap anywhere to continue',
+                  ),
+                ),
+              ],
+            ),
+            // Create is last and actionable — only tapping the real row
+            // advances, and that tap is forwarded to the real onCreateTap.
+            TargetFocus(
+              identify: 'create_option',
+              keyTarget: _createKey,
+              shape: ShapeLightFocus.RRect,
+              radius: 12,
+              enableOverlayTab: false,
+              enableTargetTab: true,
+              contents: [
+                TargetContent(
+                  align: ContentAlign.top,
+                  child: const CoachMarkContent(
+                    step: 2,
+                    totalSteps: 2,
+                    title: 'Starting fresh?',
+                    description: 'Create a new group and add everyone you\'re '
+                        'splitting expenses with.',
+                    hint: 'Tap to create your group',
+                  ),
+                ),
+              ],
+            ),
+          ],
+          colorShadow: Colors.black,
+          opacityShadow: 0.8,
+          // The overlay intercepts the real tap, so forward it manually —
+          // only for the Create step, which is the one meant to navigate.
+          onClickTarget: (target) {
+            if (target.identify == 'create_option') {
+              widget.onCreateTap();
+            }
+          },
+          onFinish: () => CoachMarkController.instance
+              .markSeen(CoachMarkController.groupList),
+          onSkip: () {
+            CoachMarkController.instance
+                .markSeen(CoachMarkController.groupList);
+            return true;
+          },
+        ).show(context: context);
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -333,20 +521,26 @@ class _AddGroupSheet extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          _SheetOption(
-              icon: Icons.add_circle_outline_rounded,
-              label: 'Create a New Group',
-              onTap: onCreateTap),
+          Container(
+            key: _createKey,
+            child: _SheetOption(
+                icon: Icons.add_circle_outline_rounded,
+                label: 'Create a New Group',
+                onTap: widget.onCreateTap),
+          ),
           const Divider(
               height: 1,
               thickness: 0.8,
               indent: 16,
               endIndent: 16,
               color: AppColors.border),
-          _SheetOption(
-              icon: Icons.group_add_outlined,
-              label: 'Join an Existing Group',
-              onTap: onJoinTap),
+          Container(
+            key: _joinKey,
+            child: _SheetOption(
+                icon: Icons.group_add_outlined,
+                label: 'Join an Existing Group',
+                onTap: widget.onJoinTap),
+          ),
           const SizedBox(height: 12),
         ],
       ),
