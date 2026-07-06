@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/expense_utils.dart';
 import '../../../core/widgets/confirm_delete_dialog.dart';
 import '../controllers/expense_controller.dart';
+import '../../tax/controllers/tax_controller.dart';
 import 'expense_sheet.dart';
 import '../widgets/expense_form_widgets.dart';
 
@@ -160,6 +161,11 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
               // percentage form (6), matching AddExpensePage's live
               // calc (`_itemsSubtotal * rate / 100`).
               rate: (t['tax_rate'] as num).toDouble() * 100,
+              // The stored tax_amount, passed straight through so the edit
+              // form seeds ExpenseTaxRow.amountCtrl with the exact DB value
+              // rather than re-deriving it from rate * current subtotal —
+              // avoids a float round-trip on every edit-open.
+              amount: (t['tax_amount'] as num).toDouble(),
             ))
         .toList();
 
@@ -203,6 +209,7 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
           editSeed: seed,
           onSaved: () {
             widget.onUpdated();
+            TaxController.instance.load();
             _loadDetail();
           },
         ),
@@ -233,6 +240,7 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
 
       if (mounted) {
         widget.onDeleted();
+        TaxController.instance.load();
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Expense deleted')),

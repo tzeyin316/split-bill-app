@@ -24,8 +24,8 @@ class PaymentRepository {
   PaymentRepository._();
   static final PaymentRepository instance = PaymentRepository._();
 
-  final PaymentLocalDataSource _local = PaymentLocalDataSource.instance;
-  final PaymentRemoteDataSource _remote = PaymentRemoteDataSource.instance;
+  final PaymentLocal _local = PaymentLocal.instance;
+  final PaymentRemote _remote = PaymentRemote.instance;
 
   // ══════════════════════════════════════════════════════════════════════════
   // CREATE — offline-first

@@ -82,6 +82,17 @@ class ExpenseTaxRow {
   final String id;
   final TextEditingController nameCtrl;
   final TextEditingController rateCtrl;
+  final TextEditingController amountCtrl;
+
+  /// True when the user's *last* edit on this row was the amount field —
+  /// amount is then authoritative and rate is a derived display value.
+  /// False (default) means rate is authoritative and amount is derived
+  /// from it. Flipped by whichever field the user actually types into;
+  /// recalculated (without flipping) whenever the pre-tax base changes
+  /// for an unrelated reason (e.g. an item price edit) — see
+  /// AddExpensePage._recalcTaxesForBaseChange.
+  bool isAmountDriven = false;
+
   String? nameError;
   String? rateError;
 
@@ -89,12 +100,15 @@ class ExpenseTaxRow {
     required this.id,
     String name = '',
     String rate = '',
+    String amount = '',
   })  : nameCtrl = TextEditingController(text: name),
-        rateCtrl = TextEditingController(text: rate);
+        rateCtrl = TextEditingController(text: rate),
+        amountCtrl = TextEditingController(text: amount);
 
   void dispose() {
     nameCtrl.dispose();
     rateCtrl.dispose();
+    amountCtrl.dispose();
   }
 }
 
@@ -479,6 +493,15 @@ class ExpenseDropdown<T> extends StatelessWidget {
   final String? hint;
   final bool nullable;
 
+  /// Optional per-item enabled check. An item failing this still appears
+  /// in the list (so a value that no longer qualifies — e.g. a group
+  /// member who has since left — can still be *shown* as the current
+  /// selection without tripping DropdownButton's "value must match
+  /// exactly one item" assertion) but renders muted and can't be tapped
+  /// to become the new selection. Defaults to null: every item enabled,
+  /// same as before this existed.
+  final bool Function(T)? isEnabled;
+
   const ExpenseDropdown({
     required this.value,
     required this.items,
@@ -486,6 +509,7 @@ class ExpenseDropdown<T> extends StatelessWidget {
     required this.onChanged,
     this.hint,
     this.nullable = false,
+    this.isEnabled,
     super.key,
   });
 
@@ -522,10 +546,20 @@ class ExpenseDropdown<T> extends StatelessWidget {
                     style: const TextStyle(
                         fontSize: 13, color: AppColors.textHint)),
               ),
-            ...items.map((item) => DropdownMenuItem<T>(
-                  value: item,
-                  child: Text(labelOf(item), overflow: TextOverflow.ellipsis),
-                )),
+            ...items.map((item) {
+              final enabled = isEnabled?.call(item) ?? true;
+              return DropdownMenuItem<T>(
+                value: item,
+                enabled: enabled,
+                child: Text(
+                  labelOf(item),
+                  overflow: TextOverflow.ellipsis,
+                  style: enabled
+                      ? null
+                      : const TextStyle(color: AppColors.textHint),
+                ),
+              );
+            }),
           ],
           onChanged: onChanged,
         ),
@@ -653,27 +687,32 @@ class ExpenseItemRowWidget extends StatelessWidget {
   }
 }
 
-/// One tax row inside the tax table.
+/// One tax row inside the tax table. Rate (%) and Amount are both live,
+/// editable fields — typing either one recalculates the other. This widget
+/// is a dumb view: it reports *which* field changed via [onRateChanged] /
+/// [onAmountChanged] and the parent (which owns the pre-tax base amount and
+/// [ExpenseTaxRow.isAmountDriven]) does the actual math. See
+/// AddExpensePage._onTaxRateChanged / _onTaxAmountChanged.
 class ExpenseTaxRowWidget extends StatelessWidget {
   final ExpenseTaxRow row;
-  final double baseAmount;
   final VoidCallback onRemove;
-  final VoidCallback onChanged;
+  final VoidCallback onNameChanged;
+  final VoidCallback onRateChanged;
+  final VoidCallback onAmountChanged;
   final bool attemptedValidation;
 
   const ExpenseTaxRowWidget({
     required this.row,
-    required this.baseAmount,
     required this.onRemove,
-    required this.onChanged,
+    required this.onNameChanged,
+    required this.onRateChanged,
+    required this.onAmountChanged,
     this.attemptedValidation = false,
     super.key,
   });
 
   @override
   Widget build(BuildContext context) {
-    final rate = double.tryParse(row.rateCtrl.text) ?? 0.0;
-    final taxAmt = baseAmount * rate / 100;
     final hasNameError = attemptedValidation && row.nameError != null;
     final hasRateError = attemptedValidation && row.rateError != null;
 
@@ -689,7 +728,7 @@ class ExpenseTaxRowWidget extends StatelessWidget {
                 controller: row.nameCtrl,
                 hint: 'e.g. SST',
                 hasError: hasNameError,
-                onChanged: (_) => onChanged(),
+                onChanged: (_) => onNameChanged(),
               ),
             ),
             const SizedBox(width: 4),
@@ -706,18 +745,23 @@ class ExpenseTaxRowWidget extends StatelessWidget {
                 inputFormatters: [
                   FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
                 ],
-                onChanged: (_) => onChanged(),
+                onChanged: (_) => onRateChanged(),
               ),
             ),
             const SizedBox(width: 4),
             Expanded(
               flex: 3,
               child: ExpenseInlineField(
-                controller: TextEditingController(
-                    text: taxAmt == 0 ? '' : taxAmt.toStringAsFixed(2)),
+                controller: row.amountCtrl,
                 hint: '0.00',
                 textAlign: TextAlign.right,
-                enabled: false,
+                hasError: hasRateError,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
+                ],
+                onChanged: (_) => onAmountChanged(),
               ),
             ),
             const SizedBox(width: 4),
@@ -1028,7 +1072,7 @@ class ExpenseSplitMemberTile extends StatelessWidget {
         ),
         SizedBox(
           width: 108,
-          child: splitMethod == 'equal'
+          child: splitMethod != 'amount'
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [

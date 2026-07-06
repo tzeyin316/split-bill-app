@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/utils/expense_utils.dart';
-import '../../../data/local/local_database.dart';
 import 'expense_controller.dart';
 import 'payment_controller.dart';
 import 'group_controller.dart';
@@ -75,7 +74,7 @@ class GroupHomeController {
   // Reads locally (no network round trip):
   //   1. members  — via GroupController
   //   2. expenses — via ExpenseController (for expense metrics + expense_ids)
-  //   3. splits   — LocalDatabase.getSplitsByExpenseIds (scoped to those ids)
+  //   3. splits   — ExpenseController.getSplitsByExpenseIds (scoped to those ids)
   //   4. payments — via PaymentController (for balance netting)
   //
   // Then runs the greedy debt-simplification algorithm and updates all state.
@@ -117,7 +116,7 @@ class GroupHomeController {
 
       // 3. Splits
       final splitsRaw =
-          await LocalDatabase.instance.getSplitsByExpenseIds(expenseIds);
+          await ExpenseController.instance.getSplitsByExpenseIds(expenseIds);
 
       // 4. Payments
       final paymentsRaw = await _paymentController.getPaymentsByGroup(groupId);

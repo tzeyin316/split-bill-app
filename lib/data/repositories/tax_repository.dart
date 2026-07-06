@@ -13,7 +13,7 @@ import 'profile_repository.dart';
 // expense/receipt data (via ExpenseRepository) and member data (via
 // GroupRepository), plus the user's own profile for the PDF header (via
 // ProfileRepository). Same shape as AnalysisRepository: no
-// LocalDataSource/RemoteDataSource of its own, just reads through the peer
+// Local/Remote of its own, just reads through the peer
 // repositories that own the underlying tables.
 //
 // Cross-group by design: tax relief covers every expense the user tagged

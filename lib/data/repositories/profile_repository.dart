@@ -9,16 +9,15 @@ import '../remote/profile_remote.dart';
 // Business logic for the profile feature: decides whether to hit Supabase
 // or fall back to a local-only pending write, and coordinates the
 // SyncService push/pull for this domain. ProfileController never talks to
-// ProfileLocalDataSource/ProfileRemoteDataSource directly — only through
-// here.
+// ProfileLocal/ProfileRemote directly — only through here.
 // ─────────────────────────────────────────────────────────────────────────────
 
 class ProfileRepository {
   ProfileRepository._();
   static final ProfileRepository instance = ProfileRepository._();
 
-  final ProfileLocalDataSource _local = ProfileLocalDataSource.instance;
-  final ProfileRemoteDataSource _remote = ProfileRemoteDataSource.instance;
+  final ProfileLocal _local = ProfileLocal.instance;
+  final ProfileRemote _remote = ProfileRemote.instance;
 
   /// Local-only read — no network call. Kept fresh by pull() below, run at
   /// app open/sign-in/connectivity-restore via SyncService.

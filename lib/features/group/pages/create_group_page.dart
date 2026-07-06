@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/expense_utils.dart';
-import '../../../data/local/local_database.dart';
+import '../../profile/controllers/profile_controller.dart';
 import '../controllers/group_controller.dart';
 
 class CreateGroupPage extends StatefulWidget {
@@ -32,25 +32,14 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
     String initialName = 'Me';
 
     if (userId.isNotEmpty) {
-      // 1. Try the local cache first — works offline.
-      final cached = await LocalDatabase.instance.getProfile(userId);
-      if (cached != null &&
-          (cached['username'] as String?)?.isNotEmpty == true) {
-        initialName = cached['username'] as String;
-      } else {
-        // 2. Fall back to Supabase if not yet cached.
-        try {
-          final row = await Supabase.instance.client
-              .from('profile')
-              .select('username')
-              .eq('user_id', userId)
-              .maybeSingle();
-          if (row != null && (row['username'] as String?)?.isNotEmpty == true) {
-            initialName = row['username'] as String;
-          }
-        } catch (_) {
-          // No network — stay with 'Me'.
-        }
+      // Local-first, same as everywhere else in the app — no manual remote
+      // fallback here; if the profile hasn't synced locally yet, this just
+      // falls back to 'Me' below, and SyncService's background pull fills
+      // it in for next time.
+      await ProfileController.instance.loadProfile();
+      final username = ProfileController.instance.username.value;
+      if (username != null && username.isNotEmpty) {
+        initialName = username;
       }
     }
 

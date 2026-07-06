@@ -11,7 +11,7 @@ import '../services/sync_service.dart';
 // Business logic for the group + member feature: decides whether to hit
 // Supabase or fall back to a local-only pending write, and coordinates the
 // SyncService push/pull for this domain. GroupController never talks to
-// GroupLocalDataSource/GroupRemoteDataSource directly — only through here.
+// GroupLocal/GroupRemote directly — only through here.
 //
 // Online-only:      createGroup, lookupGroupCode, claimMemberSlot
 // Online-first/fallback: leaveGroup, updateGroupName, renameMember, removeMember
@@ -23,8 +23,8 @@ class GroupRepository {
   GroupRepository._();
   static final GroupRepository instance = GroupRepository._();
 
-  final GroupLocalDataSource _local = GroupLocalDataSource.instance;
-  final GroupRemoteDataSource _remote = GroupRemoteDataSource.instance;
+  final GroupLocal _local = GroupLocal.instance;
+  final GroupRemote _remote = GroupRemote.instance;
   static const _uuid = Uuid();
 
   // ══════════════════════════════════════════════════════════════════════════

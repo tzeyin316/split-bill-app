@@ -2,7 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'supabase_client.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// GroupRemoteDataSource
+// GroupRemote
 //
 // Plain Supabase CRUD for the group + member tables. No business logic, no
 // SQLite access, no synchronization logic — every method just makes the
@@ -10,9 +10,9 @@ import 'supabase_client.dart';
 // any of these throw.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class GroupRemoteDataSource {
-  GroupRemoteDataSource._();
-  static final GroupRemoteDataSource instance = GroupRemoteDataSource._();
+class GroupRemote {
+  GroupRemote._();
+  static final GroupRemote instance = GroupRemote._();
 
   SupabaseClient get _client => SupabaseClientProvider.client;
 
@@ -137,10 +137,7 @@ class GroupRemoteDataSource {
         .select('group_id')
         .eq('user_id', userId)
         .eq('status', 'active');
-    return (rows as List)
-        .map((r) => r['group_id'] as String)
-        .toSet()
-        .toList();
+    return (rows as List).map((r) => r['group_id'] as String).toSet().toList();
   }
 
   Future<List<Map<String, dynamic>>> fetchGroupsByIds(

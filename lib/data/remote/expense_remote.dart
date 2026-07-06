@@ -3,7 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'supabase_client.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ExpenseRemoteDataSource
+// ExpenseRemote
 //
 // Plain Supabase CRUD (+ Storage for receipts) for expense, item, tax,
 // split, receipt, and item_assignment. No business logic, no SQLite access,
@@ -12,10 +12,9 @@ import 'supabase_client.dart';
 // these throw.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class ExpenseRemoteDataSource {
-  ExpenseRemoteDataSource._();
-  static final ExpenseRemoteDataSource instance =
-      ExpenseRemoteDataSource._();
+class ExpenseRemote {
+  ExpenseRemote._();
+  static final ExpenseRemote instance = ExpenseRemote._();
 
   SupabaseClient get _client => SupabaseClientProvider.client;
 
@@ -119,8 +118,7 @@ class ExpenseRemoteDataSource {
       List<String> groupIds) async {
     final rows = await _client
         .from('expense')
-        .select(
-            'expense_id, group_id, date, category, total_amount, currency, '
+        .select('expense_id, group_id, date, category, total_amount, currency, '
             'converted_amount, split_method, paid_by, income_tax_member_id, '
             'income_tax_category, exchange_rate, discount, rounding, '
             'myr_amount, description, created_at')

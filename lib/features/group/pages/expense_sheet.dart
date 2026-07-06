@@ -79,10 +79,16 @@ class TaxSeed {
   final String taxId;
   final String name;
   final double rate;
+  // The stored tax_amount, when the caller has it (it's in the `tax` table
+  // alongside tax_rate). Optional/nullable so callers that only pass rate
+  // still work — the row falls back to deriving amount from rate once
+  // items are loaded, same as before this field existed.
+  final double? amount;
   const TaxSeed({
     required this.taxId,
     required this.name,
     required this.rate,
+    this.amount,
   });
 }
 
@@ -190,6 +196,12 @@ class _AddExpensePageState extends State<AddExpensePage> {
   String? _incomeTaxMemberId;
   File? _receiptFile;
   String? _receiptLocalPath;
+  // True only when the user explicitly tapped remove on an *existing*
+  // receipt this session. Needed because "_receiptLocalPath == null" alone
+  // is ambiguous between "user removed it" and "there was never a new one
+  // to begin with" — ExpenseRepository needs to tell those apart so it
+  // doesn't wipe an untouched receipt. See _update / _reconcileReceipt.
+  bool _receiptRemoved = false;
 
   // ── Misc ────────────────────────────────────────────────────────────────────
   bool _saving = false;
@@ -209,17 +221,17 @@ class _AddExpensePageState extends State<AddExpensePage> {
   /// The stored amount for one tax row — rounded to the cent *here*, once,
   /// so this is the single source of truth both for the live grand total
   /// and for what actually gets written to the `tax` table in
-  /// [_writeChildren]. Previously those two call sites each ran
-  /// `_itemsSubtotal * rate / 100` independently: [_taxesTotal] summed the
-  /// raw (unrounded) amounts while the save path rounded each row before
-  /// storing it. With 2+ taxes, "round each then sum" (what's actually in
-  /// the `tax` table) can land a cent away from "sum then round once"
-  /// (what `total_amount` used to become) — that's where the -0.01 came
-  /// from. Routing both through this one method removes the discrepancy
-  /// instead of just narrowing it.
+  /// [_buildChildRows].
+  ///
+  /// Reads straight from [ExpenseTaxRow.amountCtrl] rather than recomputing
+  /// `_itemsSubtotal * rate / 100` — amountCtrl is kept correct at all
+  /// times by whichever of [_recalcTaxAmount] / [_recalcTaxRate] applies
+  /// (see [ExpenseTaxRow.isAmountDriven]), so it's always safe to read
+  /// directly, whether the row's rate or its amount is what the user
+  /// actually typed. Previously this recomputed from rate every time,
+  /// which is also why a manually-typed amount had nowhere to persist.
   double _taxAmountFor(ExpenseTaxRow tax) {
-    final rate = double.tryParse(tax.rateCtrl.text) ?? 0.0;
-    return expenseRound2(_itemsSubtotal * rate / 100);
+    return expenseRound2(double.tryParse(tax.amountCtrl.text) ?? 0.0);
   }
 
   double get _taxesTotal =>
@@ -318,13 +330,22 @@ class _AddExpensePageState extends State<AddExpensePage> {
     }
     if (_items.isEmpty && !seed.useTotal) _addItem();
 
-    // Taxes
+    // Taxes — rate is authoritative by default (isAmountDriven defaults to
+    // false), same as a freshly-added row; amount is seeded directly from
+    // the stored value when available so reopening an edit doesn't
+    // introduce a rounding drift versus what's actually in the `tax` table.
     for (final tax in seed.taxes) {
-      _taxes.add(ExpenseTaxRow(
+      final row = ExpenseTaxRow(
         id: tax.taxId,
         name: tax.name,
         rate: _formatRate(tax.rate),
-      ));
+        amount: tax.amount != null ? tax.amount!.toStringAsFixed(2) : '',
+      );
+      _taxes.add(row);
+      // Items (and _useTotal's flat amount) are already populated above,
+      // so _itemsSubtotal is correct here even though _loadMembers/setState
+      // hasn't run yet.
+      if (tax.amount == null) _recalcTaxAmount(row);
     }
 
     // Splits — will be reconciled against _members once loaded
@@ -336,9 +357,49 @@ class _AddExpensePageState extends State<AddExpensePage> {
   Future<void> _loadMembers() async {
     try {
       // Local-first, picker-scoped: active + pending, excludes 'left' — a
-      // departed member shouldn't be selectable for a new expense.
-      final list =
+      // departed member shouldn't be newly selectable. When editing an
+      // *existing* expense, though, that member might still be who's
+      // recorded as paid_by / income_tax_member_id / a split's debtor —
+      // dropping them from _members entirely would crash the "Paid By" /
+      // "Claimed Under" DropdownButtons (their value wouldn't match any
+      // item) and silently discard who was actually recorded. So:
+      // grandfather in only the specific left members *this expense*
+      // references, labeled "(left)" so they read as historical rather
+      // than pickable. A brand-new expense has no seed, so nothing gets
+      // grandfathered and this is exactly today's active+pending-only list.
+      final pickable =
           await GroupController.instance.getMembersByGroup(widget.groupId);
+
+      final seed = widget.editSeed;
+      var list = pickable;
+      if (seed != null) {
+        final referencedIds = <String>{
+          if (seed.paidByMemberId != null) seed.paidByMemberId!,
+          if (seed.incomeTaxMemberId != null) seed.incomeTaxMemberId!,
+          ...seed.splits.map((s) => s.memberId),
+        };
+        // member_id is compared with stray spaces stripped, same as every
+        // other member_id comparison below (myMemberId, split memberId) —
+        // the seed's own ids are plain UUID columns and don't need it.
+        final pickableIds = pickable
+            .map((m) => (m['member_id'] as String).replaceAll(' ', ''))
+            .toSet();
+        final missingIds = referencedIds.difference(pickableIds);
+
+        if (missingIds.isNotEmpty) {
+          final all = await GroupController.instance
+              .getAllMembersByGroup(widget.groupId);
+          final grandfathered = all
+              .where((m) => missingIds
+                  .contains((m['member_id'] as String).replaceAll(' ', '')))
+              .map((m) => <String, dynamic>{
+                    ...m,
+                    'display_name': '${m['display_name'] ?? 'Unknown'} (left)',
+                  });
+          list = [...pickable, ...grandfathered];
+        }
+      }
+
       final myId = _client.auth.currentUser?.id;
       String? myMemberId;
       for (final m in list) {
@@ -347,7 +408,6 @@ class _AddExpensePageState extends State<AddExpensePage> {
         }
       }
 
-      final seed = widget.editSeed;
       final splits = list.map((m) {
         final memberId = (m['member_id'] as String).replaceAll(' ', '');
         final displayName = m['display_name'] as String? ?? 'Unknown';
@@ -445,6 +505,86 @@ class _AddExpensePageState extends State<AddExpensePage> {
   void _removeTax(int i) {
     _taxes[i].dispose();
     setState(() => _taxes.removeAt(i));
+  }
+
+  // ── Tax Rate ↔ Amount Sync ───────────────────────────────────────────────────
+  //
+  // Each ExpenseTaxRow can be driven by its rate field or its amount field
+  // (ExpenseTaxRow.isAmountDriven tracks which). Whichever one the user just
+  // typed into is authoritative; the other is a derived display value,
+  // recalculated here. When the pre-tax base changes for an unrelated
+  // reason (an item price/qty edit, switching Enter Subtotal ↔ Add Items,
+  // typing a flat subtotal), every row's derived field is refreshed against
+  // the new base via _recalcTaxesForBaseChange — the authoritative field
+  // itself is never touched by that path.
+
+  /// Recomputes amount from rate. Rate is authoritative; if there's no
+  /// base yet (no items priced in), amount is blank rather than 0.00.
+  void _recalcTaxAmount(ExpenseTaxRow tax) {
+    final rate = double.tryParse(tax.rateCtrl.text) ?? 0.0;
+    final amt =
+        _itemsSubtotal > 0 ? expenseRound2(_itemsSubtotal * rate / 100) : 0.0;
+    tax.amountCtrl.text = amt == 0 ? '' : amt.toStringAsFixed(2);
+  }
+
+  /// Recomputes rate from amount. Amount is authoritative; rate is only a
+  /// display convenience here, so an implausible or unrepresentable result
+  /// (no base to divide by, or a rate the `tax_rate numeric(5,4)` column
+  /// couldn't hold) is left blank rather than written — same reasoning as
+  /// the Gemini-scan clamp in [_mapScanResultOntoState].
+  void _recalcTaxRate(ExpenseTaxRow tax) {
+    if (_itemsSubtotal <= 0) {
+      tax.rateCtrl.text = '';
+      return;
+    }
+    final amt = double.tryParse(tax.amountCtrl.text) ?? 0.0;
+    final rate = amt / _itemsSubtotal * 100;
+    tax.rateCtrl.text =
+        (rate.isFinite && rate >= 0 && rate <= 999.99) ? _formatRate(rate) : '';
+  }
+
+  /// Called after the user edits a tax row's % field.
+  void _onTaxRateChanged(ExpenseTaxRow tax) {
+    setState(() {
+      tax.isAmountDriven = false;
+      _recalcTaxAmount(tax);
+    });
+    if (_attemptedStep1) _validateStep1();
+    _recalcSplits();
+  }
+
+  /// Called after the user edits a tax row's amount field.
+  void _onTaxAmountChanged(ExpenseTaxRow tax) {
+    setState(() {
+      tax.isAmountDriven = true;
+      _recalcTaxRate(tax);
+    });
+    if (_attemptedStep1) _validateStep1();
+    _recalcSplits();
+  }
+
+  /// Called after the user edits a tax row's name — no math involved, just
+  /// validation + a rebuild for the error text.
+  void _onTaxNameChanged() {
+    if (_attemptedStep1) _validateStep1();
+    setState(() {});
+  }
+
+  /// Called whenever something *other than a tax row itself* changes the
+  /// pre-tax base (_itemsSubtotal) — an item's price/qty, the Enter
+  /// Subtotal ↔ Add Items toggle, or the flat subtotal field. Refreshes
+  /// every tax row's derived field against the new base without touching
+  /// whichever field is that row's authoritative one.
+  void _recalcTaxesForBaseChange() {
+    setState(() {
+      for (final tax in _taxes) {
+        if (tax.isAmountDriven) {
+          _recalcTaxRate(tax);
+        } else {
+          _recalcTaxAmount(tax);
+        }
+      }
+    });
   }
 
   // ── Split Calculation ───────────────────────────────────────────────────────
@@ -574,8 +714,9 @@ class _AddExpensePageState extends State<AddExpensePage> {
         tax.nameError = null;
       }
       final rateVal = double.tryParse(tax.rateCtrl.text) ?? 0;
-      if (tax.rateCtrl.text.trim().isEmpty || rateVal <= 0) {
-        tax.rateError = 'Rate required';
+      final amountVal = double.tryParse(tax.amountCtrl.text) ?? 0;
+      if (rateVal <= 0 && amountVal <= 0) {
+        tax.rateError = 'Rate or amount required';
         valid = false;
       } else {
         tax.rateError = null;
@@ -740,11 +881,11 @@ class _AddExpensePageState extends State<AddExpensePage> {
 
       final children = _buildChildRows(expenseId, exchangeRate);
 
-      // ExpenseRepository handles wiping the existing item/tax/split/receipt/
-      // item_assignment rows for this expense (each gets its own tombstone-
-      // or-hard-delete decision, since the expense itself isn't going away)
-      // before inserting this fresh set — same "wipe and reinsert" shape as
-      // before, now offline-first.
+      // ExpenseRepository reconciles item/tax/split/receipt/item_assignment
+      // rows against what's already stored for this expense — untouched
+      // rows are left alone (still sync_status = synced), only genuinely
+      // changed/added/removed rows are written. See
+      // ExpenseRepository.updateExpense and its _reconcile* helpers.
       await ExpenseController.instance.updateExpense(
         expenseId: expenseId,
         expenseFields: expenseFields,
@@ -755,6 +896,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
         newReceiptLocalPath: (_receiptLocalPath != null && _receiptFile != null)
             ? _receiptLocalPath
             : null,
+        receiptRemoved: _receiptRemoved,
       );
 
       if (mounted) {
@@ -834,13 +976,25 @@ class _AddExpensePageState extends State<AddExpensePage> {
 
     // Taxes
     for (final tax in _taxes) {
-      final taxId = _uuid.v4();
-      // `rate` is the percentage form (10 for 10%) — what rateCtrl holds
-      // and what _taxAmountFor's live calc divides by 100 to use. The
-      // `tax_rate` column is numeric(5,4): a decimal-fraction rate
-      // (0.1000 for 10%), max magnitude <10. Writing the raw percentage
-      // straight in (as this line always did, pre-scan-feature too) only
-      // overflows once a rate hits double digits — that's the 22003.
+      // tax.id is the row's own stable identity: the original tax_id when
+      // this row came from the edit seed, or the fresh v4 _addTax minted
+      // when the row is genuinely new. Using it (instead of minting yet
+      // another id here) is what lets ExpenseRepository tell "this tax
+      // still exists, did its content change?" apart from "this is a
+      // brand-new tax" — see _reconcileTaxes.
+      final taxId = tax.id;
+      // `rate` is the percentage form (10 for 10%) — what rateCtrl holds,
+      // whether the user typed it directly or _recalcTaxRate derived it
+      // from a typed amount. The `tax_rate` column is numeric(5,4): a
+      // decimal-fraction rate (0.1000 for 10%), max magnitude <10 — writing
+      // the raw percentage straight in only overflows once a rate hits
+      // double digits, which is where the 22003 came from historically.
+      // _recalcTaxRate already guards against writing an out-of-range
+      // value here; a blank/unparseable rate (e.g. a purely fixed-amount
+      // tax entered with no items priced in yet) just stores 0, which is
+      // valid. `taxAmount` comes straight from amountCtrl via
+      // _taxAmountFor — see that method's doc for why that's the correct
+      // source of truth regardless of which field the user actually typed.
       final rate = double.tryParse(tax.rateCtrl.text) ?? 0.0;
       final taxAmount = _taxAmountFor(tax);
       final convertedTaxAmt =
@@ -1020,6 +1174,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
       setState(() {
         _receiptFile = File(file.path);
         _receiptLocalPath = file.path;
+        _receiptRemoved = false;
       });
     }
   }
@@ -1148,6 +1303,13 @@ class _AddExpensePageState extends State<AddExpensePage> {
         // _formatRate's doc — while still trimming to display cleanly
         // ("6" instead of "6.00" when it's a whole number).
         rate: _formatRate(ratePercent),
+        // Seeded from the receipt's actual printed amount rather than
+        // recomputed from ratePercent — more accurate than a recompute
+        // when preTaxBase didn't line up exactly with Gemini's total.
+        // Still rate-driven by default (isAmountDriven defaults to
+        // false): editing an item afterwards recalculates this amount
+        // from the rate, same as any manually-added row.
+        amount: tax.taxAmount > 0 ? tax.taxAmount.toStringAsFixed(2) : '',
       ));
     }
 
@@ -1423,6 +1585,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
                       _useTotal = true;
                       if (_splitMethod == 'item') _splitMethod = 'equal';
                     });
+                    _recalcTaxesForBaseChange();
                     _recalcSplits();
                   },
                 ),
@@ -1432,6 +1595,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
                   onTap: () {
                     setState(() => _useTotal = false);
                     if (_items.isEmpty) _addItem();
+                    _recalcTaxesForBaseChange();
                     _recalcSplits();
                   },
                 ),
@@ -1454,6 +1618,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
               ],
               onChanged: (_) {
                 if (_attemptedStep1) _validateStep1();
+                _recalcTaxesForBaseChange();
                 _recalcSplits();
               },
               large: true,
@@ -1482,6 +1647,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
               attemptedValidation: _attemptedStep1,
               onChanged: () {
                 if (_attemptedStep1) _validateStep1();
+                _recalcTaxesForBaseChange();
                 _recalcSplits();
               },
             ),
@@ -1506,14 +1672,11 @@ class _AddExpensePageState extends State<AddExpensePage> {
           for (var i = 0; i < _taxes.length; i++)
             ExpenseTaxRowWidget(
               row: _taxes[i],
-              baseAmount: _itemsSubtotal,
               onRemove: () => _removeTax(i),
               attemptedValidation: _attemptedStep1,
-              onChanged: () {
-                if (_attemptedStep1) _validateStep1();
-                setState(() {});
-                _recalcSplits();
-              },
+              onNameChanged: _onTaxNameChanged,
+              onRateChanged: () => _onTaxRateChanged(_taxes[i]),
+              onAmountChanged: () => _onTaxAmountChanged(_taxes[i]),
             ),
         ] else
           const Padding(
@@ -1605,10 +1768,17 @@ class _AddExpensePageState extends State<AddExpensePage> {
                     icon: const Icon(Icons.keyboard_arrow_down_rounded,
                         size: 18, color: AppColors.textSecondary),
                     items: _members.map((m) {
+                      final isLeft = m['status'] == 'left';
                       return DropdownMenuItem<String>(
                         value: m['member_id'] as String,
-                        child: Text(m['display_name'] as String? ?? 'Unknown',
-                            overflow: TextOverflow.ellipsis),
+                        enabled: !isLeft,
+                        child: Text(
+                          m['display_name'] as String? ?? 'Unknown',
+                          overflow: TextOverflow.ellipsis,
+                          style: isLeft
+                              ? const TextStyle(color: AppColors.textHint)
+                              : null,
+                        ),
                       );
                     }).toList(),
                     onChanged: (v) {
@@ -1937,7 +2107,15 @@ class _AddExpensePageState extends State<AddExpensePage> {
             selectedCode: _incomeTaxCategory,
             onChanged: (code) => setState(() {
               _incomeTaxCategory = code;
-              if (code == null) _incomeTaxMemberId = null;
+              if (code == null) {
+                _incomeTaxMemberId = null;
+              } else {
+                // Default claimed-by to paid-by on first selecting a
+                // category — but only if nothing's already chosen, so
+                // toggling the category off and back on doesn't clobber a
+                // manual pick.
+                _incomeTaxMemberId ??= _paidByMemberId;
+              }
             }),
           ),
         ),
@@ -1967,6 +2145,12 @@ class _AddExpensePageState extends State<AddExpensePage> {
                             orElse: () => {'display_name': v});
                         return m['display_name'] as String? ?? v;
                       },
+                      isEnabled: (v) {
+                        final m = _members.firstWhere(
+                            (m) => m['member_id'] == v,
+                            orElse: () => {'status': 'active'});
+                        return m['status'] != 'left';
+                      },
                       onChanged: (v) => setState(() => _incomeTaxMemberId = v),
                       nullable: true,
                     ),
@@ -1982,6 +2166,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
             onRemove: () => setState(() {
               _receiptFile = null;
               _receiptLocalPath = null;
+              _receiptRemoved = true;
             }),
           ),
         ),

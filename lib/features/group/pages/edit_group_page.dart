@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/expense_utils.dart';
 import '../../../core/widgets/confirm_delete_dialog.dart';
@@ -8,7 +9,12 @@ class EditGroupPage extends StatefulWidget {
   final String groupId;
   final String groupName;
   final String baseCurrency;
-  final VoidCallback onSaved;
+
+  /// Called after a successful save with the new group name, so the caller
+  /// (GroupDetailPage's AppBar) can refresh its own display — it holds
+  /// groupName as an immutable constructor parameter, so it has no other
+  /// way to find out the name changed.
+  final void Function(String newName) onSaved;
 
   const EditGroupPage({
     super.key,
@@ -23,11 +29,18 @@ class EditGroupPage extends StatefulWidget {
 }
 
 class _EditGroupPageState extends State<EditGroupPage> {
+  final _client = Supabase.instance.client;
   final _titleCtrl = TextEditingController();
   String _selectedCurrency = 'MYR';
 
   // Existing members loaded from DB — kept separate so we can track renames
   List<_MemberEntry> _existingMembers = [];
+
+  // member_ids removed from _existingMembers during this edit session but
+  // not yet actually deleted — GroupController.removeMember is only called
+  // for these in _onSave. If the user backs out without saving, this list
+  // is simply discarded and nothing was ever removed.
+  final List<String> _removedMemberIds = [];
 
   // New members added during this edit session
   final List<TextEditingController> _newMemberCtrls = [];
@@ -57,9 +70,20 @@ class _EditGroupPageState extends State<EditGroupPage> {
       final rows =
           await GroupController.instance.getMembersByGroup(widget.groupId);
 
+      // Pin the current user's own membership to the top of the list —
+      // everyone else keeps whatever order getMembersByGroup returned them
+      // in (alphabetical by display_name). Partitioning with .where()
+      // preserves that relative order for both groups, unlike List.sort
+      // (which isn't guaranteed stable), so this can't accidentally
+      // reshuffle other members while pinning your own.
+      final myId = _client.auth.currentUser?.id;
+      final mine = rows.where((r) => r['user_id'] == myId);
+      final others = rows.where((r) => r['user_id'] != myId);
+      final ordered = [...mine, ...others];
+
       if (mounted) {
         setState(() {
-          _existingMembers = rows
+          _existingMembers = ordered
               .map((r) => _MemberEntry(
                     memberId: r['member_id'] as String,
                     ctrl: TextEditingController(
@@ -95,22 +119,23 @@ class _EditGroupPageState extends State<EditGroupPage> {
       context,
       title: 'Remove $memberName?',
       message: '$memberName will no longer be able to add or be assigned new '
-          'expenses in this group.',
+          'expenses in this group once you save.',
       confirmLabel: 'Remove',
     );
 
-    if (confirmed) await _removeExistingMember(entry);
+    if (confirmed) _removeExistingMember(entry);
   }
 
-  Future<void> _removeExistingMember(_MemberEntry entry) async {
-    // GroupRepository already falls back to a local-only pending write if
-    // the remote update fails, so this always "succeeds" from here.
-    await GroupController.instance.removeMember(entry.memberId);
-
-    if (mounted) {
-      entry.ctrl.dispose();
-      setState(() => _existingMembers.remove(entry));
-    }
+  /// Only stages the removal — takes the member out of the visible list and
+  /// records its id so _onSave actually deletes it. Nothing is sent to
+  /// GroupController/Supabase/SQLite here, so backing out of this page
+  /// without tapping Save leaves every existing member untouched.
+  void _removeExistingMember(_MemberEntry entry) {
+    entry.ctrl.dispose();
+    setState(() {
+      _existingMembers.remove(entry);
+      _removedMemberIds.add(entry.memberId);
+    });
   }
 
   Future<void> _onSave() async {
@@ -141,7 +166,14 @@ class _EditGroupPageState extends State<EditGroupPage> {
             .updateGroupName(groupId: widget.groupId, groupName: title);
       }
 
-      // 2. Rename existing members whose display_name changed — same
+      // 2. Remove members staged for deletion — deferred from tap-time (see
+      //    _removeExistingMember) so this is the only place a removal
+      //    actually reaches GroupController/Supabase/SQLite.
+      for (final memberId in _removedMemberIds) {
+        await GroupController.instance.removeMember(memberId);
+      }
+
+      // 3. Rename existing members whose display_name changed — same
       //    online-first-with-fallback pattern.
       for (final m in _existingMembers) {
         final newName = m.ctrl.text.trim();
@@ -150,7 +182,7 @@ class _EditGroupPageState extends State<EditGroupPage> {
             .renameMember(memberId: m.memberId, displayName: newName);
       }
 
-      // 3. Add new members — offline-first create: visible locally
+      // 4. Add new members — offline-first create: visible locally
       //    immediately (online or offline), then best-effort push.
       for (final ctrl in _newMemberCtrls) {
         final name = ctrl.text.trim();
@@ -161,7 +193,7 @@ class _EditGroupPageState extends State<EditGroupPage> {
 
       if (mounted) {
         Navigator.pop(context);
-        widget.onSaved();
+        widget.onSaved(title);
       }
     } catch (e) {
       if (mounted) {

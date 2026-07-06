@@ -1,6 +1,5 @@
 // lib/data/repositories/analysis_repository.dart
 
-import '../local/local_database.dart';
 import 'group_repository.dart';
 import 'expense_repository.dart';
 
@@ -9,7 +8,7 @@ import 'expense_repository.dart';
 //
 // Analysis owns no table of its own — it's a pure aggregation over data
 // that GroupRepository/ExpenseRepository already own locally. So unlike
-// the domain repositories, this one has no LocalDataSource/RemoteDataSource
+// the domain repositories, this one has no Local/Remote class
 // of its own; it reads through the peer repositories that do (same shape as
 // GroupHomeController reading through GroupController/ExpenseController for
 // its balance math — a cross-cutting computation isn't its own domain).
@@ -79,8 +78,7 @@ class AnalysisRepository {
     };
     final expenseIds = categoryByExpenseId.keys.toList();
 
-    final splits =
-        await LocalDatabase.instance.getSplitsByExpenseIds(expenseIds);
+    final splits = await _expenseRepo.getSplitsByExpenseIds(expenseIds);
 
     final result = <String, double>{};
     for (final row in splits) {

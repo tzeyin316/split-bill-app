@@ -2,7 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'supabase_client.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PaymentRemoteDataSource
+// PaymentRemote
 //
 // Plain Supabase CRUD for the payment table. No business logic, no SQLite
 // access, no synchronization logic — every method just makes the call and
@@ -10,10 +10,9 @@ import 'supabase_client.dart';
 // these throw.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class PaymentRemoteDataSource {
-  PaymentRemoteDataSource._();
-  static final PaymentRemoteDataSource instance =
-      PaymentRemoteDataSource._();
+class PaymentRemote {
+  PaymentRemote._();
+  static final PaymentRemote instance = PaymentRemote._();
 
   SupabaseClient get _client => SupabaseClientProvider.client;
 

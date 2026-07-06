@@ -28,6 +28,18 @@ class GroupDetailPage extends StatefulWidget {
 class _GroupDetailPageState extends State<GroupDetailPage> {
   int _tabIndex = 0;
 
+  // Mutable copy of the group name — widget.groupName is a constructor
+  // param and never changes after this page is pushed, so editing the
+  // group name needs somewhere to actually land for the AppBar (and the
+  // tabs below) to pick up.
+  late String _groupName;
+
+  @override
+  void initState() {
+    super.initState();
+    _groupName = widget.groupName;
+  }
+
   // True while GroupActivityTab is showing its receipt-scan loading overlay.
   // Used to lock the floating bottom nav so it can't be tapped mid-scan.
   bool _activityOverlayLoading = false;
@@ -162,9 +174,12 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
       MaterialPageRoute(
         builder: (_) => EditGroupPage(
           groupId: widget.groupId,
-          groupName: widget.groupName,
+          groupName: _groupName,
           baseCurrency: widget.baseCurrency,
-          onSaved: () => _activityKey.currentState?.reload(),
+          onSaved: (newName) {
+            setState(() => _groupName = newName);
+            _activityKey.currentState?.reload();
+          },
         ),
       ),
     );
@@ -188,15 +203,14 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
 
     showDialog(
       context: context,
-      builder: (_) =>
-          _InviteCodeDialog(groupName: widget.groupName, code: code),
+      builder: (_) => _InviteCodeDialog(groupName: _groupName, code: code),
     );
   }
 
   Future<void> _confirmLeaveGroup() async {
     final confirmed = await ConfirmDeleteDialog.show(
       context,
-      title: 'Leave "${widget.groupName}"?',
+      title: 'Leave "${_groupName}"?',
       message:
           'You will no longer be able to view or add expenses in this group.',
       confirmLabel: 'Leave',
@@ -249,7 +263,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         ),
         centerTitle: true,
         title: Text(
-          widget.groupName,
+          _groupName,
           style: const TextStyle(
               fontSize: 17,
               fontWeight: FontWeight.w700,
@@ -268,7 +282,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                 GroupHomeTab(
                   key: _homeKey,
                   groupId: widget.groupId,
-                  groupName: widget.groupName,
+                  groupName: _groupName,
                   baseCurrency: widget.baseCurrency,
                   bottomPadding: 96,
                   onDataChanged: () {
@@ -279,7 +293,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                 GroupActivityTab(
                   key: _activityKey,
                   groupId: widget.groupId,
-                  groupName: widget.groupName,
+                  groupName: _groupName,
                   baseCurrency: widget.baseCurrency,
                   bottomPadding: 96,
                   onDataChanged: () {

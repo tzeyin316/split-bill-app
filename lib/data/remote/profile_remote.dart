@@ -2,7 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'supabase_client.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ProfileRemoteDataSource
+// ProfileRemote
 //
 // Plain Supabase CRUD for the profile feature. No business logic, no
 // SQLite access, no synchronization logic — every method just makes the
@@ -10,9 +10,9 @@ import 'supabase_client.dart';
 // if any of these throw (fall back to a local pending write, etc).
 // ─────────────────────────────────────────────────────────────────────────────
 
-class ProfileRemoteDataSource {
-  ProfileRemoteDataSource._();
-  static final ProfileRemoteDataSource instance = ProfileRemoteDataSource._();
+class ProfileRemote {
+  ProfileRemote._();
+  static final ProfileRemote instance = ProfileRemote._();
 
   SupabaseClient get _client => SupabaseClientProvider.client;
 
@@ -43,10 +43,10 @@ class ProfileRemoteDataSource {
 
   /// Marks every group membership 'left' for [userId] — part of account
   /// deletion. Touches the member table, not profile; kept here rather than
-  /// a separate MemberRemoteDataSource because "delete my account" is a
+  /// a separate MemberRemote because "delete my account" is a
   /// single profile-feature action end to end, not really a member-domain
   /// concern. Worth revisiting once member gets its own Repository/
-  /// DataSource split.
+  /// Local/Remote split.
   Future<void> markAllMembershipsLeft(String userId) {
     return _client
         .from('member')

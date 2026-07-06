@@ -243,7 +243,13 @@ class GroupActivityTabState extends State<GroupActivityTab> {
             groupId: widget.groupId,
             baseCurrency: widget.baseCurrency,
             entryType: 'manual',
-            onSaved: () => widget.onDataChanged?.call(),
+            // Same callback the add flows use (_handleAddExpenseTap) —
+            // reloads the activity list, notifies the parent (home +
+            // analysis reload), and refreshes TaxController. This used to
+            // be its own inline closure that only did the middle one of
+            // those three, which is how the tax page ended up missing
+            // edits: the two implementations quietly drifted apart.
+            onSaved: _onExpenseSaved,
             editSeed: (result as ExpenseEditRequest).seed,
           ),
         ),

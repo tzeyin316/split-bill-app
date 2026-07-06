@@ -51,6 +51,7 @@ class ExpenseController {
     required List<Map<String, dynamic>> splits,
     required List<Map<String, dynamic>> assignments,
     String? newReceiptLocalPath,
+    bool receiptRemoved = false,
   }) {
     return _repository.updateExpense(
       expenseId: expenseId,
@@ -60,6 +61,7 @@ class ExpenseController {
       splits: splits,
       assignments: assignments,
       newReceiptLocalPath: newReceiptLocalPath,
+      receiptRemoved: receiptRemoved,
     );
   }
 
@@ -73,6 +75,11 @@ class ExpenseController {
 
   Future<List<Map<String, dynamic>>> getExpensesByGroup(String groupId) {
     return _repository.getExpensesByGroup(groupId);
+  }
+
+  Future<List<Map<String, dynamic>>> getSplitsByExpenseIds(
+      List<String> expenseIds) {
+    return _repository.getSplitsByExpenseIds(expenseIds);
   }
 
   Future<Map<String, dynamic>> getExpenseDetail(String expenseId) {

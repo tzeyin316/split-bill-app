@@ -18,7 +18,7 @@ import '../repositories/payment_repository.dart';
 ///         Prunes stale rows among sync_status = synced only, never pending.
 ///
 /// Profile, group/member, expense (+ children), and payment are all split
-/// into their own Repository/LocalDataSource/RemoteDataSource layer (see
+/// into their own Repository/Local/Remote layer (see
 /// lib/data/repositories/, lib/data/local/, lib/data/remote/). This service
 /// is now a pure orchestrator — it delegates every domain's push/pull to its
 /// repository and no longer owns any table-specific logic itself, other
@@ -114,7 +114,8 @@ class SyncService {
   /// local data incomplete.
   Future<void> pullGroup(String groupId, String userId) async {
     debugPrint('[SyncService] pulling group: $groupId');
-    await GroupRepository.instance.pullGroups([groupId], throwOnError: true);
+    await GroupRepository.instance
+        .pullGroups([groupId], throwOnError: true);
     await GroupRepository.instance
         .pullMembers([groupId], userId, throwOnError: true);
     await ExpenseRepository.instance
@@ -186,7 +187,7 @@ class SyncService {
   }
 
   Future<void> _pushAssignmentDeletes() async {
-    final rows = await _db.getPendingDeleteAssignments();
+    final rows = await ExpenseRepository.instance.getPendingDeleteAssignments();
     for (final row in rows) {
       final itemId = row['item_id'] as String;
       final memberId = row['member_id'] as String;
@@ -196,9 +197,10 @@ class SyncService {
             .delete()
             .eq('item_id', itemId)
             .eq('member_id', memberId);
-        await _db.hardDeleteAssignment(itemId, memberId);
+        await ExpenseRepository.instance.hardDeleteAssignment(itemId, memberId);
       } catch (e) {
-        await _db.setAssignmentSyncError(itemId, memberId, _short(e));
+        await ExpenseRepository.instance
+            .setAssignmentSyncError(itemId, memberId, _short(e));
         debugPrint(
             '[SyncService] item_assignment delete push failed ($itemId, $memberId): $e');
       }

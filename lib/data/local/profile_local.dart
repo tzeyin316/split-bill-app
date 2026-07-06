@@ -1,24 +1,38 @@
 import 'local_database.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ProfileLocalDataSource
+// ProfileLocal
 //
 // Plain SQLite CRUD for the profile table. No business logic, no internet
 // checking, no synchronization logic — ProfileRepository decides what to
 // write and why (which sync_status, whether to hit Supabase first); this
 // class just writes and reads exactly what it's told.
+//
+// Named queries (getProfile) are written directly against LocalDatabase's
+// shared `database` connection, the same way ProfileRemote writes directly
+// against `_client` — LocalDatabase itself only holds the connection/schema
+// and the generic sync-state primitives (insertLocal, upsertSynced,
+// markSynced, setSyncError, getUnsynced, ...) that every domain reuses
+// as-is below, parameterized by table name.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class ProfileLocalDataSource {
-  ProfileLocalDataSource._();
-  static final ProfileLocalDataSource instance = ProfileLocalDataSource._();
+class ProfileLocal {
+  ProfileLocal._();
+  static final ProfileLocal instance = ProfileLocal._();
 
   final LocalDatabase _db = LocalDatabase.instance;
 
   /// Reads the cached profile row for [userId], or null if not cached yet
   /// (e.g. first launch before the initial sync has completed).
-  Future<Map<String, dynamic>?> getProfile(String userId) {
-    return _db.getProfile(userId);
+  Future<Map<String, dynamic>?> getProfile(String userId) async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'profile',
+      where: 'user_id = ?',
+      whereArgs: [userId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
   }
 
   /// Writes/overwrites the full row as already synced with Supabase

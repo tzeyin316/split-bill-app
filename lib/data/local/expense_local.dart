@@ -1,72 +1,135 @@
+import 'package:sqflite/sqflite.dart';
 import 'local_database.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ExpenseLocalDataSource
+// ExpenseLocal
 //
 // Plain SQLite CRUD for expense, item, tax, split, receipt, and
 // item_assignment. No business logic, no internet checking, no
 // synchronization logic — ExpenseRepository decides what to write and why;
 // this class just writes and reads exactly what it's told.
 //
-// Every method below delegates to LocalDatabase's existing generic
-// primitives/reads rather than reimplementing them — those already exist
-// from the sync_status migration and are reused here, not duplicated.
+// Named queries are written directly against LocalDatabase's shared
+// `database` connection, the same way ExpenseRemote writes directly against
+// `_client`. LocalDatabase itself only holds the connection/schema and the
+// generic sync-state primitives (insertLocal, upsertSynced, markSynced,
+// setSyncError, getUnsynced, getUnsyncedByExpense, deleteOrMarkPending,
+// hardDelete, getPendingDeletes, pruneStaleRows, ...) that every domain
+// reuses as-is below, parameterized by table name.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class ExpenseLocalDataSource {
-  ExpenseLocalDataSource._();
-  static final ExpenseLocalDataSource instance = ExpenseLocalDataSource._();
+class ExpenseLocal {
+  ExpenseLocal._();
+  static final ExpenseLocal instance = ExpenseLocal._();
 
   final LocalDatabase _db = LocalDatabase.instance;
 
   // ── Reads ──────────────────────────────────────────────────────────────────
 
-  Future<List<Map<String, dynamic>>> getExpensesByGroup(String groupId) {
-    return _db.getExpensesByGroup(groupId);
+  Future<List<Map<String, dynamic>>> getExpensesByGroup(String groupId) async {
+    final db = await _db.database;
+    return db.query('expense',
+        where: 'group_id = ? AND sync_status != 2',
+        whereArgs: [groupId],
+        orderBy: 'date DESC');
   }
 
-  Future<Map<String, dynamic>?> getExpense(String expenseId) {
-    return _db.getExpense(expenseId);
+  /// Single-expense read, for the expense detail page.
+  Future<Map<String, dynamic>?> getExpense(String expenseId) async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'expense',
+      where: 'expense_id = ? AND sync_status != 2',
+      whereArgs: [expenseId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
   }
 
-  /// Cross-group — see LocalDatabase.getExpensesByTaxMember.
+  /// Every tax-tagged expense whose income_tax_member_id is in [memberIds] —
+  /// cross-group by design, since a user's tax relief covers every group
+  /// they're in, not just one. [start]/[end] are optional (omit both for
+  /// all-time, used by TaxRepository.fetchAvailableYears).
   Future<List<Map<String, dynamic>>> getExpensesByTaxMember(
     List<String> memberIds, {
     DateTime? start,
     DateTime? end,
-  }) {
-    return _db.getExpensesByTaxMember(memberIds, start: start, end: end);
+  }) async {
+    if (memberIds.isEmpty) return [];
+    final db = await _db.database;
+    final placeholders = List.filled(memberIds.length, '?').join(',');
+    final where = StringBuffer(
+        'income_tax_member_id IN ($placeholders) AND income_tax_category IS NOT NULL AND sync_status != 2');
+    final args = <Object?>[...memberIds];
+    if (start != null) {
+      where.write(' AND date >= ?');
+      args.add(start.toIso8601String());
+    }
+    if (end != null) {
+      where.write(' AND date < ?');
+      args.add(end.toIso8601String());
+    }
+    return db.query('expense',
+        where: where.toString(), whereArgs: args, orderBy: 'date ASC');
   }
 
   Future<List<Map<String, dynamic>>> getReceiptsByExpenseIds(
-      List<String> expenseIds) {
-    return _db.getReceiptsByExpenseIds(expenseIds);
+      List<String> expenseIds) async {
+    if (expenseIds.isEmpty) return [];
+    final db = await _db.database;
+    final placeholders = List.filled(expenseIds.length, '?').join(',');
+    return db.query('receipt',
+        where: 'expense_id IN ($placeholders) AND sync_status != 2',
+        whereArgs: expenseIds);
   }
 
-  Future<List<Map<String, dynamic>>> getItemsByExpense(String expenseId) {
-    return _db.getItemsByExpense(expenseId);
+  Future<List<Map<String, dynamic>>> getItemsByExpense(String expenseId) async {
+    final db = await _db.database;
+    return db.query('item',
+        where: 'expense_id = ? AND sync_status != 2', whereArgs: [expenseId]);
   }
 
-  Future<List<Map<String, dynamic>>> getTaxesByExpense(String expenseId) {
-    return _db.getTaxesByExpense(expenseId);
+  Future<List<Map<String, dynamic>>> getTaxesByExpense(String expenseId) async {
+    final db = await _db.database;
+    return db.query('tax',
+        where: 'expense_id = ? AND sync_status != 2', whereArgs: [expenseId]);
   }
 
-  Future<List<Map<String, dynamic>>> getSplitsByExpense(String expenseId) {
-    return _db.getSplitsByExpense(expenseId);
+  Future<List<Map<String, dynamic>>> getSplitsByExpense(
+      String expenseId) async {
+    final db = await _db.database;
+    return db.query('split',
+        where: 'expense_id = ? AND sync_status != 2', whereArgs: [expenseId]);
   }
 
+  /// Batched variant of getSplitsByExpense — splits across every expense in
+  /// [expenseIds] in one query, for group-level balance calculations that
+  /// need all of a group's splits at once rather than per-expense.
   Future<List<Map<String, dynamic>>> getSplitsByExpenseIds(
-      List<String> expenseIds) {
-    return _db.getSplitsByExpenseIds(expenseIds);
+      List<String> expenseIds) async {
+    if (expenseIds.isEmpty) return [];
+    final db = await _db.database;
+    final placeholders = List.filled(expenseIds.length, '?').join(',');
+    return db.query('split',
+        where: 'expense_id IN ($placeholders) AND sync_status != 2',
+        whereArgs: expenseIds);
   }
 
-  Future<List<Map<String, dynamic>>> getReceiptByExpense(String expenseId) {
-    return _db.getReceiptByExpense(expenseId);
+  Future<List<Map<String, dynamic>>> getReceiptByExpense(
+      String expenseId) async {
+    final db = await _db.database;
+    return db.query('receipt',
+        where: 'expense_id = ? AND sync_status != 2', whereArgs: [expenseId]);
   }
 
   Future<List<Map<String, dynamic>>> getAssignmentsByItems(
-      List<String> itemIds) {
-    return _db.getAssignmentsByItems(itemIds);
+      List<String> itemIds) async {
+    if (itemIds.isEmpty) return [];
+    final db = await _db.database;
+    final placeholders = List.filled(itemIds.length, '?').join(',');
+    return db.query('item_assignment',
+        where: 'item_id IN ($placeholders) AND sync_status != 2',
+        whereArgs: itemIds);
   }
 
   // ── Writes: create ──────────────────────────────────────────────────────────
@@ -95,13 +158,23 @@ class ExpenseLocalDataSource {
   Future<void> updateReceiptOnlinePath({
     required String receiptId,
     required String onlinePath,
-  }) {
-    return _db.updateReceiptOnlinePath(
-        receiptId: receiptId, onlinePath: onlinePath);
+  }) async {
+    final db = await _db.database;
+    await db.update(
+      'receipt',
+      {'online_path': onlinePath, 'sync_status': LocalDatabase.statusSynced},
+      where: 'receipt_id = ?',
+      whereArgs: [receiptId],
+    );
   }
 
-  Future<void> insertAssignmentLocal(Map<String, dynamic> row) {
-    return _db.insertAssignmentLocal(row);
+  Future<void> insertAssignmentLocal(Map<String, dynamic> row) async {
+    final db = await _db.database;
+    await db.insert(
+      'item_assignment',
+      {...row, 'sync_status': LocalDatabase.statusPending, 'sync_error': null},
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
   }
 
   // ── Writes: update (parent expense row only) ────────────────────────────────
@@ -123,6 +196,91 @@ class ExpenseLocalDataSource {
     );
   }
 
+  /// Updates an existing item row in place. Used when an edit's item list
+  /// still contains this item_id — see ExpenseRepository's reconciliation
+  /// doc comment for why this has to be an UPDATE, not a delete-then-
+  /// reinsert, when the id is being reused.
+  Future<void> updateItemFields({
+    required String itemId,
+    required Map<String, dynamic> fields,
+  }) async {
+    final db = await _db.database;
+    await db.update(
+      'item',
+      {
+        ...fields,
+        'sync_status': LocalDatabase.statusPending,
+        'sync_error': null
+      },
+      where: 'item_id = ?',
+      whereArgs: [itemId],
+    );
+  }
+
+  /// Same reasoning as updateItemFields: updates an existing tax row in
+  /// place so its id (and sync history) survives an edit, rather than
+  /// tombstoning it and inserting a fresh row for content that may not
+  /// have even changed. See ExpenseRepository._reconcileTaxes.
+  Future<void> updateTaxFields({
+    required String taxId,
+    required Map<String, dynamic> fields,
+  }) async {
+    final db = await _db.database;
+    await db.update(
+      'tax',
+      {
+        ...fields,
+        'sync_status': LocalDatabase.statusPending,
+        'sync_error': null
+      },
+      where: 'tax_id = ?',
+      whereArgs: [taxId],
+    );
+  }
+
+  /// Same reasoning as updateItemFields, keyed by split_id — the caller
+  /// (ExpenseRepository._reconcileSplits) resolves *which* existing row to
+  /// update by debtor_id (a split's stable identity within one expense,
+  /// since there's exactly one per included member) and passes that row's
+  /// original split_id here; the newly-generated split_id the form always
+  /// mints is discarded rather than adopted.
+  Future<void> updateSplitFields({
+    required String splitId,
+    required Map<String, dynamic> fields,
+  }) async {
+    final db = await _db.database;
+    await db.update(
+      'split',
+      {
+        ...fields,
+        'sync_status': LocalDatabase.statusPending,
+        'sync_error': null
+      },
+      where: 'split_id = ?',
+      whereArgs: [splitId],
+    );
+  }
+
+  /// Same reasoning as updateItemFields, for the composite (item_id,
+  /// member_id) key.
+  Future<void> updateAssignmentFields({
+    required String itemId,
+    required String memberId,
+    required Map<String, dynamic> fields,
+  }) async {
+    final db = await _db.database;
+    await db.update(
+      'item_assignment',
+      {
+        ...fields,
+        'sync_status': LocalDatabase.statusPending,
+        'sync_error': null
+      },
+      where: 'item_id = ? AND member_id = ?',
+      whereArgs: [itemId, memberId],
+    );
+  }
+
   // ── Post-push status ─────────────────────────────────────────────────────
 
   Future<void> markSynced(String table, String id) {
@@ -133,17 +291,34 @@ class ExpenseLocalDataSource {
     return _db.setSyncError(table, id, message);
   }
 
-  Future<void> markAssignmentSynced(String itemId, String memberId) {
-    return _db.markAssignmentSynced(itemId, memberId);
+  Future<void> markAssignmentSynced(String itemId, String memberId) async {
+    final db = await _db.database;
+    await db.update(
+      'item_assignment',
+      {'sync_status': LocalDatabase.statusSynced, 'sync_error': null},
+      where: 'item_id = ? AND member_id = ?',
+      whereArgs: [itemId, memberId],
+    );
   }
 
-  Future<void> hardDeleteAssignment(String itemId, String memberId) {
-    return _db.hardDeleteAssignment(itemId, memberId);
+  Future<void> hardDeleteAssignment(String itemId, String memberId) async {
+    final db = await _db.database;
+    await db.delete(
+      'item_assignment',
+      where: 'item_id = ? AND member_id = ?',
+      whereArgs: [itemId, memberId],
+    );
   }
 
   Future<void> setAssignmentSyncError(
-      String itemId, String memberId, String message) {
-    return _db.setAssignmentSyncError(itemId, memberId, message);
+      String itemId, String memberId, String message) async {
+    final db = await _db.database;
+    await db.update(
+      'item_assignment',
+      {'sync_error': message},
+      where: 'item_id = ? AND member_id = ?',
+      whereArgs: [itemId, memberId],
+    );
   }
 
   // ── Delete lifecycle ────────────────────────────────────────────────────────
@@ -163,12 +338,48 @@ class ExpenseLocalDataSource {
     return _db.deleteOrMarkPending(table, id);
   }
 
-  Future<void> deleteOrMarkPendingAssignment(String itemId, String memberId) {
-    return _db.deleteOrMarkPendingAssignment(itemId, memberId);
+  Future<void> deleteOrMarkPendingAssignment(
+      String itemId, String memberId) async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'item_assignment',
+      columns: ['sync_status'],
+      where: 'item_id = ? AND member_id = ?',
+      whereArgs: [itemId, memberId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return;
+
+    final status =
+        (rows.first['sync_status'] as int?) ?? LocalDatabase.statusPending;
+    if (status == LocalDatabase.statusPending) {
+      await db.delete(
+        'item_assignment',
+        where: 'item_id = ? AND member_id = ?',
+        whereArgs: [itemId, memberId],
+      );
+    } else {
+      await db.update(
+        'item_assignment',
+        {'sync_status': LocalDatabase.statusDeletePending},
+        where: 'item_id = ? AND member_id = ?',
+        whereArgs: [itemId, memberId],
+      );
+    }
   }
 
   Future<void> hardDeleteExpense(String expenseId) {
     return _db.hardDelete('expense', expenseId);
+  }
+
+  /// Generic single-row hard delete for item/tax/split/receipt — clears a
+  /// delete_pending tombstone once its delete has actually been pushed.
+  /// LocalDatabase.hardDelete already resolves the right pk column per
+  /// table, so this is a thin pass-through (same shape as
+  /// hardDeleteExpense above); item_assignment still needs its own
+  /// hardDeleteAssignment because of its composite key.
+  Future<void> hardDeleteChild(String table, String id) {
+    return _db.hardDelete(table, id);
   }
 
   /// Unconditionally hard-deletes every child row for [expenseId] — item,
@@ -178,27 +389,27 @@ class ExpenseLocalDataSource {
   /// nothing to independently push for the children — just remove them
   /// from local SQLite immediately so they can't show up anywhere.
   Future<void> hardDeleteExpenseChildren(String expenseId) async {
-    final items = await _db.getItemsByExpense(expenseId);
+    final items = await getItemsByExpense(expenseId);
     for (final item in items) {
       final itemId = item['item_id'] as String;
-      final assignments = await _db.getAssignmentsByItems([itemId]);
+      final assignments = await getAssignmentsByItems([itemId]);
       for (final a in assignments) {
-        await _db.hardDeleteAssignment(itemId, a['member_id'] as String);
+        await hardDeleteAssignment(itemId, a['member_id'] as String);
       }
       await _db.hardDelete('item', itemId);
     }
 
-    final taxes = await _db.getTaxesByExpense(expenseId);
+    final taxes = await getTaxesByExpense(expenseId);
     for (final t in taxes) {
       await _db.hardDelete('tax', t['tax_id'] as String);
     }
 
-    final splits = await _db.getSplitsByExpense(expenseId);
+    final splits = await getSplitsByExpense(expenseId);
     for (final s in splits) {
       await _db.hardDelete('split', s['split_id'] as String);
     }
 
-    final receipts = await _db.getReceiptByExpense(expenseId);
+    final receipts = await getReceiptByExpense(expenseId);
     for (final r in receipts) {
       await _db.hardDelete('receipt', r['receipt_id'] as String);
     }
@@ -229,8 +440,41 @@ class ExpenseLocalDataSource {
     return _db.upsertSynced(table, row);
   }
 
-  Future<void> upsertAssignmentSynced(Map<String, dynamic> row) {
-    return _db.upsertAssignmentSynced(row);
+  Future<void> upsertAssignmentSynced(Map<String, dynamic> row) async {
+    final db = await _db.database;
+
+    final itemId = row['item_id'];
+    final memberId = row['member_id'];
+    if (itemId != null && memberId != null) {
+      final existing = await db.query(
+        'item_assignment',
+        columns: ['sync_status'],
+        where: 'item_id = ? AND member_id = ?',
+        whereArgs: [itemId, memberId],
+        limit: 1,
+      );
+      if (existing.isNotEmpty &&
+          (existing.first['sync_status'] as int? ??
+                  LocalDatabase.statusPending) ==
+              LocalDatabase.statusDeletePending) {
+        return;
+      }
+    }
+
+    await db.insert(
+      'item_assignment',
+      {...row, 'sync_status': LocalDatabase.statusSynced, 'sync_error': null},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Rows still waiting for their delete to be pushed — used by
+  /// ExpenseRepository's delete-push cascade (called from SyncService).
+  Future<List<Map<String, dynamic>>> getPendingDeleteAssignments() async {
+    final db = await _db.database;
+    return db.query('item_assignment',
+        where: 'sync_status = ?',
+        whereArgs: [LocalDatabase.statusDeletePending]);
   }
 
   Future<void> pruneStaleExpenses(String groupId, List<String> remoteIds) {

@@ -1,29 +1,48 @@
 import 'local_database.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PaymentLocalDataSource
+// PaymentLocal
 //
 // Plain SQLite CRUD for the payment table. No business logic, no internet
 // checking, no synchronization logic — PaymentRepository decides what to
 // write and why; this class just writes and reads exactly what it's told.
-// Unlike expense, payment has no child tables — every method here maps
-// straight onto one of LocalDatabase's existing generic primitives.
+//
+// Named queries (getPaymentsByGroup, getPayment) are written directly
+// against LocalDatabase's shared `database` connection, the same way
+// PaymentRemote writes directly against `_client`. Everything else here
+// maps straight onto one of LocalDatabase's generic sync-state primitives
+// (insertLocal, upsertSynced, markSynced, setSyncError, getUnsynced,
+// deleteOrMarkPending, hardDelete, pruneStaleRows), which stay shared and
+// reused as-is — payment has no child tables, so there's less of that
+// distinction to draw here than in Expense or Group.
 // ─────────────────────────────────────────────────────────────────────────────
 
-class PaymentLocalDataSource {
-  PaymentLocalDataSource._();
-  static final PaymentLocalDataSource instance = PaymentLocalDataSource._();
+class PaymentLocal {
+  PaymentLocal._();
+  static final PaymentLocal instance = PaymentLocal._();
 
   final LocalDatabase _db = LocalDatabase.instance;
 
   // ── Reads ──────────────────────────────────────────────────────────────────
 
-  Future<List<Map<String, dynamic>>> getPaymentsByGroup(String groupId) {
-    return _db.getPaymentsByGroup(groupId);
+  Future<List<Map<String, dynamic>>> getPaymentsByGroup(String groupId) async {
+    final db = await _db.database;
+    return db.query('payment',
+        where: 'group_id = ? AND sync_status != 2',
+        whereArgs: [groupId],
+        orderBy: 'payment_date DESC');
   }
 
-  Future<Map<String, dynamic>?> getPayment(String paymentId) {
-    return _db.getPayment(paymentId);
+  /// Single-payment read, for the payment detail page.
+  Future<Map<String, dynamic>?> getPayment(String paymentId) async {
+    final db = await _db.database;
+    final rows = await db.query(
+      'payment',
+      where: 'payment_id = ? AND sync_status != 2',
+      whereArgs: [paymentId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
   }
 
   // ── Writes: create ──────────────────────────────────────────────────────────
