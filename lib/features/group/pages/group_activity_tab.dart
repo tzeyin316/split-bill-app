@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/receipt_scan_api.dart';
 import '../../../models/receipt_scan_result_model.dart';
+import '../../onboarding/controllers/demo_data_controller.dart';
 import '../../tax/controllers/tax_controller.dart';
 import '../controllers/expense_controller.dart';
 import '../controllers/group_controller.dart';
@@ -299,6 +300,20 @@ class GroupActivityTabState extends State<GroupActivityTab> {
   // ── Add sheet ────────────────────────────────────────────────────────────────
 
   void _showAddSheet() {
+    if (widget.groupId == DemoDataController.demoGroupId) {
+      // Everything past this sheet (image picking, receipt scanning,
+      // AddExpensePage's Save) ends in a real write keyed to whatever
+      // groupId it's given — which would try to insert against a group
+      // that doesn't actually exist. Stopping here, before any of that
+      // starts, is simpler and safer than trying to block every exit
+      // point of that flow individually.
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content:
+                Text('This is a demo group — adding isn\'t available here.')),
+      );
+      return;
+    }
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,

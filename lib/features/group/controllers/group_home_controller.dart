@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/utils/expense_utils.dart';
+import '../../onboarding/controllers/demo_data_controller.dart';
 import 'expense_controller.dart';
 import 'payment_controller.dart';
 import 'group_controller.dart';
@@ -84,11 +85,20 @@ class GroupHomeController {
     error.value = null;
 
     try {
+      final isDemo = groupId == DemoDataController.demoGroupId;
+
       // 1. Members — all-inclusive (includes 'left'), since a departed
       //    member's historical splits/payments still need their name to
       //    resolve correctly. They just can't be picked for a *new* one —
       //    that's enforced in the expense/payment forms, not here.
-      final membersRaw = await _groupController.getAllMembersByGroup(groupId);
+      //
+      // For the demo group, everything below is built in-memory instead
+      // of touching SQLite — same shape as the real repository calls, so
+      // the rest of this method (netting, debt simplification) doesn't
+      // need to know or care which source it came from.
+      final membersRaw = isDemo
+          ? DemoDataController.instance.demoMembers(_userId)
+          : await _groupController.getAllMembersByGroup(groupId);
 
       final map = <String, String>{};
       String? myId;
@@ -99,8 +109,9 @@ class GroupHomeController {
       }
 
       // 2. Expenses — metrics + expense IDs for split query
-      final expensesRaw =
-          await ExpenseController.instance.getExpensesByGroup(groupId);
+      final expensesRaw = isDemo
+          ? DemoDataController.instance.demoExpenses
+          : await ExpenseController.instance.getExpensesByGroup(groupId);
 
       double groupTotal = 0;
       double myTotal = 0;
@@ -115,11 +126,14 @@ class GroupHomeController {
       }
 
       // 3. Splits
-      final splitsRaw =
-          await ExpenseController.instance.getSplitsByExpenseIds(expenseIds);
+      final splitsRaw = isDemo
+          ? DemoDataController.instance.demoSplits
+          : await ExpenseController.instance.getSplitsByExpenseIds(expenseIds);
 
       // 4. Payments
-      final paymentsRaw = await _paymentController.getPaymentsByGroup(groupId);
+      final paymentsRaw = isDemo
+          ? DemoDataController.instance.demoPayments
+          : await _paymentController.getPaymentsByGroup(groupId);
 
       // ── Net balances: net[a][b] = how much a owes b ──────────────────────
       final net = <String, Map<String, double>>{};

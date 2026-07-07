@@ -3,6 +3,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/confirm_delete_dialog.dart';
+import '../../onboarding/controllers/demo_data_controller.dart';
 import '../controllers/group_controller.dart';
 import 'group_activity_tab.dart';
 import 'group_home_tab.dart';
@@ -250,127 +251,135 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        backgroundColor: AppColors.surface,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded,
-              color: AppColors.textPrimary),
-          onPressed: () => Navigator.pop(context),
-        ),
-        centerTitle: true,
-        title: Text(
-          _groupName,
-          style: const TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary),
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [_buildMoreMenuButton()],
-      ),
-      body: Stack(
-        children: [
-          // ── Tab body — padded at bottom for floating nav ────────────────
-          Positioned.fill(
-            child: IndexedStack(
-              index: _tabIndex,
-              children: [
-                GroupHomeTab(
-                  key: _homeKey,
-                  groupId: widget.groupId,
-                  groupName: _groupName,
-                  baseCurrency: widget.baseCurrency,
-                  bottomPadding: 96,
-                  onDataChanged: () {
-                    _activityKey.currentState?.reload();
-                    _analysisKey.currentState?.reload();
-                  },
-                ),
-                GroupActivityTab(
-                  key: _activityKey,
-                  groupId: widget.groupId,
-                  groupName: _groupName,
-                  baseCurrency: widget.baseCurrency,
-                  bottomPadding: 96,
-                  onDataChanged: () {
-                    _homeKey.currentState?.reload();
-                    _analysisKey.currentState?.reload();
-                  },
-                  onLoadingOverlayChanged: (loading) {
-                    if (mounted) {
-                      setState(() => _activityOverlayLoading = loading);
-                    }
-                  },
-                ),
-                GroupAnalysisTab(
-                  key: _analysisKey,
-                  groupId: widget.groupId,
-                  baseCurrency: widget.baseCurrency,
-                  bottomPadding: 96,
-                ),
-              ],
-            ),
+    return PopScope(
+      canPop: true,
+      onPopInvoked: (didPop) {
+        if (widget.groupId == DemoDataController.demoGroupId) {
+          DemoDataController.instance.end();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.background,
+        appBar: AppBar(
+          backgroundColor: AppColors.surface,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_rounded,
+                color: AppColors.textPrimary),
+            onPressed: () => Navigator.pop(context),
           ),
-
-          // ── Floating bottom nav ─────────────────────────────────────────
-          Positioned(
-            left: 20,
-            right: 20,
-            bottom: 16 + MediaQuery.of(context).padding.bottom,
-            child: IgnorePointer(
-              ignoring: _activityOverlayLoading,
-              child: _FloatingNav(
-                currentIndex: _tabIndex,
-                tabs: _tabs,
-                icons: _icons,
-                onTap: (i) => setState(() => _tabIndex = i),
+          centerTitle: true,
+          title: Text(
+            _groupName,
+            style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary),
+            overflow: TextOverflow.ellipsis,
+          ),
+          actions: [_buildMoreMenuButton()],
+        ),
+        body: Stack(
+          children: [
+            // ── Tab body — padded at bottom for floating nav ────────────────
+            Positioned.fill(
+              child: IndexedStack(
+                index: _tabIndex,
+                children: [
+                  GroupHomeTab(
+                    key: _homeKey,
+                    groupId: widget.groupId,
+                    groupName: _groupName,
+                    baseCurrency: widget.baseCurrency,
+                    bottomPadding: 96,
+                    onDataChanged: () {
+                      _activityKey.currentState?.reload();
+                      _analysisKey.currentState?.reload();
+                    },
+                  ),
+                  GroupActivityTab(
+                    key: _activityKey,
+                    groupId: widget.groupId,
+                    groupName: _groupName,
+                    baseCurrency: widget.baseCurrency,
+                    bottomPadding: 96,
+                    onDataChanged: () {
+                      _homeKey.currentState?.reload();
+                      _analysisKey.currentState?.reload();
+                    },
+                    onLoadingOverlayChanged: (loading) {
+                      if (mounted) {
+                        setState(() => _activityOverlayLoading = loading);
+                      }
+                    },
+                  ),
+                  GroupAnalysisTab(
+                    key: _analysisKey,
+                    groupId: widget.groupId,
+                    baseCurrency: widget.baseCurrency,
+                    bottomPadding: 96,
+                  ),
+                ],
               ),
             ),
-          ),
 
-          // ── Receipt-scan loading overlay ─────────────────────────────────
-          // Drawn last so it sits above the floating nav too, dimming and
-          // blocking the whole screen (not just the tab body) while active.
-          if (_activityOverlayLoading)
-            Positioned.fill(
-              child: Container(
-                // Same lighter scrim used behind a bottom sheet / pop-up card.
-                color: Colors.black54,
-                child: Center(
-                  child: Card(
-                    color: Colors.grey.shade800,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Padding(
-                      padding:
-                          EdgeInsets.symmetric(horizontal: 32, vertical: 28),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircularProgressIndicator(color: Colors.orange),
-                          SizedBox(height: 16),
-                          Text(
-                            'Reading your receipt…',
-                            style: TextStyle(
-                              color: Colors.orange,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
+            // ── Floating bottom nav ─────────────────────────────────────────
+            Positioned(
+              left: 20,
+              right: 20,
+              bottom: 16 + MediaQuery.of(context).padding.bottom,
+              child: IgnorePointer(
+                ignoring: _activityOverlayLoading,
+                child: _FloatingNav(
+                  currentIndex: _tabIndex,
+                  tabs: _tabs,
+                  icons: _icons,
+                  onTap: (i) => setState(() => _tabIndex = i),
+                ),
+              ),
+            ),
+
+            // ── Receipt-scan loading overlay ─────────────────────────────────
+            // Drawn last so it sits above the floating nav too, dimming and
+            // blocking the whole screen (not just the tab body) while active.
+            if (_activityOverlayLoading)
+              Positioned.fill(
+                child: Container(
+                  // Same lighter scrim used behind a bottom sheet / pop-up card.
+                  color: Colors.black54,
+                  child: Center(
+                    child: Card(
+                      color: Colors.grey.shade800,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: const Padding(
+                        padding:
+                            EdgeInsets.symmetric(horizontal: 32, vertical: 28),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CircularProgressIndicator(color: Colors.orange),
+                            SizedBox(height: 16),
+                            Text(
+                              'Reading your receipt…',
+                              style: TextStyle(
+                                color: Colors.orange,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

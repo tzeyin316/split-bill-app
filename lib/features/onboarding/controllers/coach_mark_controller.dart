@@ -19,7 +19,6 @@ class CoachMarkController {
   static const groupList = 'group_list';
   static const createGroup = 'create_group';
   static const joinGroup = 'join_group';
-  static const groupHome = 'group_home';
   static const groupActivity = 'group_activity';
   static const groupAnalysis = 'group_analysis';
   static const expenseForm = 'expense_form';
@@ -30,7 +29,6 @@ class CoachMarkController {
     groupList,
     createGroup,
     joinGroup,
-    groupHome,
     groupActivity,
     groupAnalysis,
     expenseForm,

@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/expense_utils.dart';
 import '../../../core/widgets/confirm_delete_dialog.dart';
+import '../../onboarding/controllers/demo_data_controller.dart';
 import '../controllers/expense_controller.dart';
 import '../../tax/controllers/tax_controller.dart';
 import 'expense_sheet.dart';
@@ -376,7 +377,10 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
                   color: AppColors.textPrimary),
             ),
             centerTitle: false,
-            actions: [_buildMoreMenu()],
+            actions: [
+              if (widget.groupId != DemoDataController.demoGroupId)
+                _buildMoreMenu(),
+            ],
           ),
 
           // ── Loading ────────────────────────────────────────────────────────

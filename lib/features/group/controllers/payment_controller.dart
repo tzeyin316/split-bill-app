@@ -1,4 +1,5 @@
 import '../../../data/repositories/payment_repository.dart';
+import '../../onboarding/controllers/demo_data_controller.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PaymentController
@@ -31,6 +32,9 @@ class PaymentController {
   }
 
   Future<List<Map<String, dynamic>>> getPaymentsByGroup(String groupId) {
+    if (groupId == DemoDataController.demoGroupId) {
+      return Future.value(DemoDataController.instance.demoPayments);
+    }
     return _repository.getPaymentsByGroup(groupId);
   }
 

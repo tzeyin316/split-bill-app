@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../models/analysis_filter.dart';
 import '../../../data/repositories/analysis_repository.dart';
+import '../../onboarding/controllers/demo_data_controller.dart';
 
 class AnalysisController extends ChangeNotifier {
   final _repo = AnalysisRepository.instance;
@@ -36,12 +37,16 @@ class AnalysisController extends ChangeNotifier {
   Future<void> init(String groupId) async {
     _groupId = groupId;
 
-    final userId = Supabase.instance.client.auth.currentUser?.id;
-    if (userId != null) {
-      _memberId = await _repo.fetchMemberId(
-        groupId: groupId,
-        userId: userId,
-      );
+    if (groupId == DemoDataController.demoGroupId) {
+      _memberId = DemoDataController.meId;
+    } else {
+      final userId = Supabase.instance.client.auth.currentUser?.id;
+      if (userId != null) {
+        _memberId = await _repo.fetchMemberId(
+          groupId: groupId,
+          userId: userId,
+        );
+      }
     }
 
     // Default to current month
@@ -95,28 +100,36 @@ class AnalysisController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final range = _filter.dateRange;
-      final start = range?.$1;
-      final end = range?.$2;
+      if (_groupId == DemoDataController.demoGroupId) {
+        // Demo data ignores date filtering entirely — always the full
+        // set, since simulating period boundaries adds nothing here.
+        _categoryTotals = _filter.myShareOnly
+            ? DemoDataController.instance.demoMyShareCategoryTotals
+            : DemoDataController.instance.demoCategoryTotals;
+      } else {
+        final range = _filter.dateRange;
+        final start = range?.$1;
+        final end = range?.$2;
 
-      if (_filter.myShareOnly) {
-        if (_memberId == null) {
-          // User has no member row — show empty
-          _categoryTotals = {};
+        if (_filter.myShareOnly) {
+          if (_memberId == null) {
+            // User has no member row — show empty
+            _categoryTotals = {};
+          } else {
+            _categoryTotals = await _repo.fetchMyShareTotals(
+              groupId: _groupId,
+              memberId: _memberId!,
+              start: start,
+              end: end,
+            );
+          }
         } else {
-          _categoryTotals = await _repo.fetchMyShareTotals(
+          _categoryTotals = await _repo.fetchGroupTotals(
             groupId: _groupId,
-            memberId: _memberId!,
             start: start,
             end: end,
           );
         }
-      } else {
-        _categoryTotals = await _repo.fetchGroupTotals(
-          groupId: _groupId,
-          start: start,
-          end: end,
-        );
       }
     } catch (e) {
       _error = 'Failed to load data. Please try again.';

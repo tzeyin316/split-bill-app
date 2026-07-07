@@ -5,6 +5,7 @@ import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/sync_service.dart';
 import '../../onboarding/controllers/coach_mark_controller.dart';
+import '../../onboarding/controllers/demo_data_controller.dart';
 import '../../onboarding/widgets/coach_mark_content.dart';
 import '../../profile/controllers/profile_controller.dart';
 import '../controllers/group_controller.dart';
@@ -23,8 +24,10 @@ class _GroupListPageState extends State<GroupListPage> {
   List<Map<String, dynamic>> _groups = [];
   bool _loading = true;
 
-  // Coach mark target — see _maybeShowCoachMark().
+  // Coach mark targets — see _showCoachMarkTutorial() / _showDemoCardCoachMark().
+  final _headerKey = GlobalKey();
   final _fabKey = GlobalKey();
+  final _demoCardKey = GlobalKey();
 
   @override
   void initState() {
@@ -64,47 +67,75 @@ class _GroupListPageState extends State<GroupListPage> {
     _showCoachMarkTutorial();
   }
 
-  /// Builds and shows the group-list tutorial unconditionally — used both
+  /// Builds and shows steps 1-2 (intro + FAB) unconditionally — used both
   /// by the first-time auto-check above and by the manual "bulb" button,
-  /// so tapping the bulb always replays it regardless of hasSeen.
+  /// so tapping the bulb always replays the whole tour regardless of
+  /// hasSeen.
   void _showCoachMarkTutorial() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       TutorialCoachMark(
         targets: [
           TargetFocus(
+            identify: 'intro',
+            keyTarget: _headerKey,
+            shape: ShapeLightFocus.RRect,
+            radius: 12,
+            enableOverlayTab: true,
+            enableTargetTab: true,
+            contents: [
+              TargetContent(
+                align: ContentAlign.bottom,
+                builder: (context, controller) => CoachMarkContent(
+                  title: 'Welcome to KongsiLah!',
+                  description:
+                      'This is a quick tutorial. Everything you see while '
+                      'it runs — including the group you\'ll see shortly — '
+                      'is sample data, not your real groups.',
+                  hint: 'Tap anywhere to continue',
+                  onClose: controller.skip,
+                ),
+              ),
+            ],
+          ),
+          TargetFocus(
             identify: 'add_group_fab',
             keyTarget: _fabKey,
             shape: ShapeLightFocus.RRect,
             radius: 14,
             // Only tapping the button itself advances — not tapping
-            // elsewhere on the dimmed overlay.
+            // elsewhere on the dimmed overlay. This one has to be the
+            // real action.
             enableOverlayTab: false,
             enableTargetTab: true,
             contents: [
               TargetContent(
                 align: ContentAlign.top,
-                child: const CoachMarkContent(
+                builder: (context, controller) => CoachMarkContent(
                   title: 'Create or join a group',
                   description:
                       'Tap the button below to start a new group, or join '
                       'one using a code shared by a friend.',
                   hint: 'Tap the button to continue',
+                  onClose: controller.skip,
                 ),
               ),
             ],
           ),
         ],
+        hideSkip: true,
         colorShadow: Colors.black,
         opacityShadow: 0.8,
         // Tapping the spotlighted FAB doesn't reach the real InkWell
         // underneath (the overlay intercepts it), so open the actual sheet
         // here — "like usual" — and continue the tour inside it.
-        onClickTarget: (_) => _showAddGroupSheet(showTutorial: true),
-        onFinish: () => CoachMarkController.instance
-            .markSeen(CoachMarkController.groupList),
+        onClickTarget: (target) {
+          if (target.identify == 'add_group_fab') {
+            _showAddGroupSheet(showTutorial: true);
+          }
+        },
         onSkip: () {
-          CoachMarkController.instance.markSeen(CoachMarkController.groupList);
+          _endTutorialEarly();
           return true;
         },
       ).show(context: context);
@@ -117,14 +148,13 @@ class _GroupListPageState extends State<GroupListPage> {
       backgroundColor: Colors.transparent,
       builder: (_) => _AddGroupSheet(
         showTutorial: showTutorial,
+        onSheetTutorialDone: _onSheetTutorialDone,
+        onSkipTutorial: _endTutorialEarly,
         onCreateTap: () {
           Navigator.pop(context);
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => CreateGroupPage(showTutorial: showTutorial),
-            ),
-          ).then((_) => _loadGroups());
+          Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const CreateGroupPage()))
+              .then((_) => _loadGroups());
         },
         onJoinTap: () {
           Navigator.pop(context);
@@ -136,8 +166,98 @@ class _GroupListPageState extends State<GroupListPage> {
     );
   }
 
+  /// Called once the sheet's own Create/Join explanation (steps 3-4)
+  /// finishes and the sheet has closed itself. Reveals the demo group and
+  /// spotlights it as the final step.
+  void _onSheetTutorialDone() {
+    DemoDataController.instance.start();
+    setState(() {});
+    // Anchor to the frame that setState above just scheduled — this is
+    // the one guaranteed upcoming frame at this point. Waiting via
+    // Future.delayed and THEN registering a fresh addPostFrameCallback
+    // (as this used to) doesn't work: with no rebuild happening in
+    // between, there's no pending frame for that second callback to
+    // attach to, so it just sits queued until something unrelated
+    // finally triggers a frame — which was the tap into the card itself,
+    // making the spotlight appear to show up only after tapping in.
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      // Give the sheet's closing animation time to finish before
+      // measuring the demo card's position, or the highlight lands
+      // somewhere different every run.
+      await Future.delayed(const Duration(milliseconds: 300));
+      if (!mounted) return;
+      _showDemoCardCoachMark();
+    });
+  }
+
+  void _showDemoCardCoachMark() {
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'demo_group_card',
+          keyTarget: _demoCardKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 14,
+          enableOverlayTab: false,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.bottom,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'This is a sample group',
+                description: 'Tap it to explore what a real group looks like '
+                    'inside — expenses, activity, analysis, and tax '
+                    'tracking. It\'ll disappear once you\'re done here.',
+                hint: 'Tap the group to continue',
+                onClose: controller.skip,
+              ),
+            ),
+          ],
+        ),
+      ],
+      hideSkip: true,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      onClickTarget: (_) => _openGroup(DemoDataController.instance.demoGroup),
+      onFinish: () =>
+          CoachMarkController.instance.markSeen(CoachMarkController.groupList),
+      onSkip: () {
+        _endTutorialEarly();
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  /// The single handler behind every "Skip Tutorial" tap, no matter which
+  /// of the three coach-mark sequences it's tapped from — always ends the
+  /// whole tour, drops the demo group, and marks it seen so it won't
+  /// auto-open again.
+  void _endTutorialEarly() {
+    DemoDataController.instance.end();
+    CoachMarkController.instance.markSeen(CoachMarkController.groupList);
+    if (mounted) setState(() {});
+  }
+
+  void _openGroup(Map<String, dynamic> group) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => GroupDetailPage(
+          groupId: group['group_id'] as String,
+          groupName: group['group_name'] as String,
+          baseCurrency: group['base_currency'] as String,
+        ),
+      ),
+    ).then((_) => _loadGroups());
+  }
+
   @override
   Widget build(BuildContext context) {
+    final displayGroups = DemoDataController.instance.isActive
+        ? [DemoDataController.instance.demoGroup, ..._groups]
+        : _groups;
+
     return Scaffold(
       backgroundColor: AppColors.background,
       body: Stack(
@@ -146,10 +266,13 @@ class _GroupListPageState extends State<GroupListPage> {
             children: [
               ValueListenableBuilder<String?>(
                 valueListenable: ProfileController.instance.username,
-                builder: (_, username, __) => _GroupHeader(
-                  firstName: username ?? '',
-                  groupCount: _loading ? 0 : _groups.length,
-                  onHelpTap: _showCoachMarkTutorial,
+                builder: (_, username, __) => Container(
+                  key: _headerKey,
+                  child: _GroupHeader(
+                    firstName: username ?? '',
+                    groupCount: _loading ? 0 : _groups.length,
+                    onHelpTap: _showCoachMarkTutorial,
+                  ),
                 ),
               ),
               Expanded(
@@ -157,7 +280,7 @@ class _GroupListPageState extends State<GroupListPage> {
                     ? const Center(
                         child: CircularProgressIndicator(
                             color: AppColors.primary, strokeWidth: 2))
-                    : _groups.isEmpty
+                    : displayGroups.isEmpty
                         ? _EmptyState(onAddTap: _showAddGroupSheet)
                         : RefreshIndicator(
                             color: AppColors.primary,
@@ -169,27 +292,18 @@ class _GroupListPageState extends State<GroupListPage> {
                             child: ListView.separated(
                               padding:
                                   const EdgeInsets.fromLTRB(20, 16, 20, 100),
-                              itemCount: _groups.length,
+                              itemCount: displayGroups.length,
                               separatorBuilder: (_, __) =>
                                   const SizedBox(height: 10),
-                              itemBuilder: (_, i) => _GroupCard(
-                                group: _groups[i],
-                                onTap: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                      builder: (_) => GroupDetailPage(
-                                        groupId:
-                                            _groups[i]['group_id'] as String,
-                                        groupName:
-                                            _groups[i]['group_name'] as String,
-                                        baseCurrency: _groups[i]
-                                            ['base_currency'] as String,
-                                      ),
-                                    ),
-                                  ).then((_) => _loadGroups());
-                                },
-                              ),
+                              itemBuilder: (_, i) {
+                                final group = displayGroups[i];
+                                final isDemo = group['is_demo'] == true;
+                                return _GroupCard(
+                                  key: isDemo ? _demoCardKey : null,
+                                  group: group,
+                                  onTap: () => _openGroup(group),
+                                );
+                              },
                             ),
                           ),
               ),
@@ -297,10 +411,11 @@ class _GroupHeader extends StatelessWidget {
 class _GroupCard extends StatelessWidget {
   final Map<String, dynamic> group;
   final VoidCallback onTap;
-  const _GroupCard({required this.group, required this.onTap});
+  const _GroupCard({super.key, required this.group, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
+    final isDemo = group['is_demo'] == true;
     return Container(
       decoration: BoxDecoration(
         color: AppColors.surface,
@@ -327,12 +442,41 @@ class _GroupCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        group['group_name'] as String? ?? '',
-                        style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              group['group_name'] as String? ?? '',
+                              style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (isDemo) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                    color: Colors.amber.withValues(alpha: 0.6)),
+                              ),
+                              child: Text(
+                                'DEMO',
+                                style: TextStyle(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.4,
+                                  color: Colors.amber.shade800,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -405,10 +549,14 @@ class _AddGroupSheet extends StatefulWidget {
   final VoidCallback onCreateTap;
   final VoidCallback onJoinTap;
   final bool showTutorial;
+  final VoidCallback? onSheetTutorialDone;
+  final VoidCallback? onSkipTutorial;
   const _AddGroupSheet({
     required this.onCreateTap,
     required this.onJoinTap,
     this.showTutorial = false,
+    this.onSheetTutorialDone,
+    this.onSkipTutorial,
   });
 
   @override
@@ -424,12 +572,39 @@ class _AddGroupSheetState extends State<_AddGroupSheet> {
   void initState() {
     super.initState();
     if (widget.showTutorial) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        // The first post-frame callback fires while the sheet's entrance
+        // transition is still sliding up, so measuring GlobalKey positions
+        // here catches it at a random point mid-animation — different
+        // every run. Give the transition time to settle first.
+        await Future.delayed(const Duration(milliseconds: 300));
         if (!mounted) return;
         TutorialCoachMark(
           targets: [
-            // Join is explained first, informationally — tapping the row
-            // or tapping elsewhere both just advance, neither navigates.
+            // Both steps are purely informational now — neither needs a
+            // real tap-through into Create/Join, so both just advance on
+            // tap-anywhere, in the same top-to-bottom order they appear.
+            TargetFocus(
+              identify: 'create_option',
+              keyTarget: _createKey,
+              shape: ShapeLightFocus.RRect,
+              radius: 12,
+              enableOverlayTab: true,
+              enableTargetTab: true,
+              contents: [
+                TargetContent(
+                  align: ContentAlign.top,
+                  builder: (context, controller) => CoachMarkContent(
+                    title: 'Starting fresh?',
+                    description: 'Create a new group and add everyone you\'re '
+                        'splitting expenses with.',
+                    hint: 'Tap anywhere to continue',
+                    onClose: controller.skip,
+                  ),
+                ),
+              ],
+            ),
             TargetFocus(
               identify: 'join_option',
               keyTarget: _joinKey,
@@ -444,56 +619,31 @@ class _AddGroupSheetState extends State<_AddGroupSheet> {
               contents: [
                 TargetContent(
                   align: ContentAlign.top,
-                  child: const CoachMarkContent(
-                    step: 1,
-                    totalSteps: 2,
+                  builder: (context, controller) => CoachMarkContent(
                     title: 'Already in a group?',
                     description:
                         'Use a code shared by a friend to join a group '
                         'they\'ve already created.',
                     hint: 'Tap anywhere to continue',
-                  ),
-                ),
-              ],
-            ),
-            // Create is last and actionable — only tapping the real row
-            // advances, and that tap is forwarded to the real onCreateTap.
-            TargetFocus(
-              identify: 'create_option',
-              keyTarget: _createKey,
-              shape: ShapeLightFocus.RRect,
-              radius: 12,
-              enableOverlayTab: false,
-              enableTargetTab: true,
-              contents: [
-                TargetContent(
-                  align: ContentAlign.top,
-                  child: const CoachMarkContent(
-                    step: 2,
-                    totalSteps: 2,
-                    title: 'Starting fresh?',
-                    description: 'Create a new group and add everyone you\'re '
-                        'splitting expenses with.',
-                    hint: 'Tap to create your group',
+                    onClose: controller.skip,
                   ),
                 ),
               ],
             ),
           ],
+          hideSkip: true,
           colorShadow: Colors.black,
           opacityShadow: 0.8,
-          // The overlay intercepts the real tap, so forward it manually —
-          // only for the Create step, which is the one meant to navigate.
-          onClickTarget: (target) {
-            if (target.identify == 'create_option') {
-              widget.onCreateTap();
-            }
+          // Neither step navigates for real anymore, so there's nothing
+          // to forward here — just close the sheet and hand back to the
+          // list page to reveal the demo group.
+          onFinish: () {
+            Navigator.of(context).pop();
+            widget.onSheetTutorialDone?.call();
           },
-          onFinish: () => CoachMarkController.instance
-              .markSeen(CoachMarkController.groupList),
           onSkip: () {
-            CoachMarkController.instance
-                .markSeen(CoachMarkController.groupList);
+            Navigator.of(context).pop();
+            widget.onSkipTutorial?.call();
             return true;
           },
         ).show(context: context);

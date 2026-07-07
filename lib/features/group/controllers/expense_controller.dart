@@ -1,4 +1,5 @@
 import '../../../data/repositories/expense_repository.dart';
+import '../../onboarding/controllers/demo_data_controller.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // ExpenseController
@@ -74,15 +75,28 @@ class ExpenseController {
   // ── Local-first reads ────────────────────────────────────────────────────
 
   Future<List<Map<String, dynamic>>> getExpensesByGroup(String groupId) {
+    if (groupId == DemoDataController.demoGroupId) {
+      return Future.value(DemoDataController.instance.demoExpenses);
+    }
     return _repository.getExpensesByGroup(groupId);
   }
 
   Future<List<Map<String, dynamic>>> getSplitsByExpenseIds(
       List<String> expenseIds) {
+    if (expenseIds.any((id) => id.startsWith('demo-expense-'))) {
+      final splits = DemoDataController.instance.demoSplits
+          .where((s) => expenseIds.contains(s['expense_id']))
+          .toList();
+      return Future.value(splits);
+    }
     return _repository.getSplitsByExpenseIds(expenseIds);
   }
 
   Future<Map<String, dynamic>> getExpenseDetail(String expenseId) {
+    if (expenseId.startsWith('demo-expense-')) {
+      return Future.value(
+          DemoDataController.instance.demoExpenseDetail(expenseId));
+    }
     return _repository.getExpenseDetail(expenseId);
   }
 }

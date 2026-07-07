@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../controllers/group_home_controller.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../onboarding/controllers/demo_data_controller.dart';
+import '../../onboarding/widgets/coach_mark_content.dart';
 import '../widgets/payment_form_widgets.dart'
     show PaymentEditSeed, PaymentFormTemplate;
 
@@ -51,10 +54,22 @@ class GroupHomeTabState extends State<GroupHomeTab> {
   // risk showing the wrong group's data when navigating back to it.
   late final _controller = GroupHomeController();
 
+  // Coach mark targets — see _maybeShowCoachMark() / _showCoachMarkTutorial().
+  // Only ever used for the demo group, continuing the tour handed off from
+  // GroupListPage's demo-card step.
+  final _metricsKey = GlobalKey();
+  final _firstDebtKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
-    _controller.loadBalances(widget.groupId);
+    _controller.loadBalances(widget.groupId).then((_) {
+      if (!mounted) return;
+      // Wait for the frame the notifiers above just triggered, so the
+      // metric cards and (if any) the first balance tile are actually
+      // laid out before TutorialCoachMark measures their GlobalKeys.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowCoachMark());
+    });
   }
 
   @override
@@ -65,7 +80,99 @@ class GroupHomeTabState extends State<GroupHomeTab> {
 
   Future<void> reload() => _controller.loadBalances(widget.groupId);
 
-  void _openDebtDetail(DebtEdge debt) {
+  // ── Coach mark tutorial (demo group only) ─────────────────────────────────
+  //
+  // Picks up right where GroupListPage's demo-card step left off. Two steps:
+  //   1. The four overview cards, spotlighted together.
+  //   2. The first balance in the list — described, not auto-opened. The
+  //      user has to actually tap it themselves, same as any real balance,
+  //      which is what surfaces the genuine "Mark as Paid" sheet (already
+  //      demo-safe via _recordPayment's isDemo check above) rather than a
+  //      simulated stand-in for it.
+  //
+  // No "seen" flag here (unlike GroupListPage's tour) — the demo group only
+  // ever exists in the list while DemoDataController.isActive is true, which
+  // itself only happens mid-tour, so there's no everyday-revisit case to
+  // guard against. It's meant to replay every time someone lands here.
+
+  void _maybeShowCoachMark() {
+    if (widget.groupId != DemoDataController.demoGroupId) return;
+    if (!mounted) return;
+    _showCoachMarkTutorial();
+  }
+
+  void _showCoachMarkTutorial() {
+    final debts = _controller.debts.value;
+
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'overview_metrics',
+          keyTarget: _metricsKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 14,
+          enableOverlayTab: true,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.bottom,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Your overview at a glance',
+                description:
+                    'These four cards show what you\'ve personally spent, '
+                    'the group\'s total, and — once everything\'s netted '
+                    'out — what you owe or are owed.',
+                hint: 'Tap anywhere to continue',
+                onClose: controller.skip,
+              ),
+            ),
+          ],
+        ),
+        if (debts.isNotEmpty)
+          TargetFocus(
+            identify: 'first_balance',
+            keyTarget: _firstDebtKey,
+            shape: ShapeLightFocus.RRect,
+            radius: 14,
+            // Same reasoning as GroupListPage's FAB/demo-card steps: this
+            // one needs the real tap, not a tap-anywhere dismiss, so it's
+            // the actual balance tile that opens next.
+            enableOverlayTab: false,
+            enableTargetTab: true,
+            contents: [
+              TargetContent(
+                align: ContentAlign.top,
+                builder: (context, controller) => CoachMarkContent(
+                  title: 'Settling up',
+                  description:
+                      'Tap a balance to see the details and the "Mark as '
+                      'Paid" button — that\'s how a debt gets cleared once '
+                      'money actually changes hands.',
+                  hint: 'Tap the balance to continue',
+                  onClose: controller.skip,
+                ),
+              ),
+            ],
+          ),
+      ],
+      hideSkip: true,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      // The dimmed overlay intercepts the tap before it reaches the real
+      // _DebtTile underneath, so forward it here — this opens the exact
+      // same sheet a real balance would, nothing about it is mocked up.
+      // showTutorial: true carries the tour into the sheet's own
+      // "Mark as Paid" step.
+      onClickTarget: (target) {
+        if (target.identify == 'first_balance' && debts.isNotEmpty) {
+          _openDebtDetail(debts.first, showTutorial: true);
+        }
+      },
+      onSkip: () => true,
+    ).show(context: context);
+  }
+
+  void _openDebtDetail(DebtEdge debt, {bool showTutorial = false}) {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -75,11 +182,27 @@ class GroupHomeTabState extends State<GroupHomeTab> {
         baseCurrency: widget.baseCurrency,
         myMemberId: _controller.myMemberId.value,
         onSettled: _recordPayment,
+        showTutorial: showTutorial,
       ),
     );
   }
 
   Future<void> _recordPayment(DebtEdge debt, double amount) async {
+    if (widget.groupId == DemoDataController.demoGroupId) {
+      // Demo group — the whole "Mark as Paid" flow above (sheet, dialog,
+      // confirm) runs exactly like the real thing so it's clear how it
+      // works, but nothing is actually written anywhere.
+      if (mounted) {
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content:
+                  Text('This is a demo — no payment was actually recorded.')),
+        );
+      }
+      return;
+    }
+
     try {
       await _controller.recordSettlementPayment(
         debt: debt,
@@ -181,60 +304,60 @@ class GroupHomeTabState extends State<GroupHomeTab> {
                   ),
                 ),
 
-                // ── Expense Metrics ───────────────────────────────────────────
+                // ── Overview metrics — all four cards live under one key so
+                // the tutorial can spotlight them together as a single step.
                 SliverToBoxAdapter(
-                  child: Padding(
+                  child: Container(
+                    key: _metricsKey,
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
-                    child: Row(
+                    child: Column(
                       children: [
-                        Expanded(
-                          child: _MetricCard(
-                            label: 'My Expenses',
-                            amount: myExpenses,
-                            currency: widget.baseCurrency,
-                            icon: Icons.person_rounded,
-                            color: AppColors.primary,
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _MetricCard(
+                                label: 'My Expenses',
+                                amount: myExpenses,
+                                currency: widget.baseCurrency,
+                                icon: Icons.person_rounded,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _MetricCard(
+                                label: 'Group Total',
+                                amount: groupExpenses,
+                                currency: widget.baseCurrency,
+                                icon: Icons.group_rounded,
+                                color: AppColors.charcoal,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _MetricCard(
-                            label: 'Group Total',
-                            amount: groupExpenses,
-                            currency: widget.baseCurrency,
-                            icon: Icons.group_rounded,
-                            color: AppColors.charcoal,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // ── Metrics ──────────────────────────────────────────────────
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: _BalanceMetricCard(
-                            label: "You're Owed",
-                            amount: iAmOwed,
-                            currency: widget.baseCurrency,
-                            icon: Icons.call_received_rounded,
-                            color: AppColors.success,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _BalanceMetricCard(
-                            label: 'You Owe',
-                            amount: iOwe,
-                            currency: widget.baseCurrency,
-                            icon: Icons.call_made_rounded,
-                            color: AppColors.error,
-                          ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _BalanceMetricCard(
+                                label: "You're Owed",
+                                amount: iAmOwed,
+                                currency: widget.baseCurrency,
+                                icon: Icons.call_received_rounded,
+                                color: AppColors.success,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _BalanceMetricCard(
+                                label: 'You Owe',
+                                amount: iOwe,
+                                currency: widget.baseCurrency,
+                                icon: Icons.call_made_rounded,
+                                color: AppColors.error,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -299,6 +422,7 @@ class GroupHomeTabState extends State<GroupHomeTab> {
                         (_, i) {
                           final debt = debts[i];
                           return Padding(
+                            key: i == 0 ? _firstDebtKey : null,
                             padding: const EdgeInsets.only(bottom: 10),
                             child: _DebtTile(
                               debt: debt,
@@ -579,12 +703,14 @@ class _DebtDetailSheet extends StatefulWidget {
   final String baseCurrency;
   final String? myMemberId;
   final Future<void> Function(DebtEdge debt, double amount) onSettled;
+  final bool showTutorial;
 
   const _DebtDetailSheet({
     required this.debt,
     required this.baseCurrency,
     required this.myMemberId,
     required this.onSettled,
+    this.showTutorial = false,
   });
 
   @override
@@ -594,7 +720,63 @@ class _DebtDetailSheet extends StatefulWidget {
 class _DebtDetailSheetState extends State<_DebtDetailSheet> {
   bool _submitting = false;
 
+  // Coach mark target — see _showMarkAsPaidCoachMark() below. Only used
+  // when this sheet was opened as the final step of the group-home tour.
+  final _markAsPaidKey = GlobalKey();
+
   bool get _iAmCreditor => widget.debt.creditorId == widget.myMemberId;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.showTutorial) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        // Let the sheet's entrance transition settle before measuring the
+        // button's position — same reasoning as GroupListPage's own
+        // sheet-tour steps.
+        await Future.delayed(const Duration(milliseconds: 300));
+        if (!mounted) return;
+        _showMarkAsPaidCoachMark();
+      });
+    }
+  }
+
+  void _showMarkAsPaidCoachMark() {
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'mark_as_paid',
+          keyTarget: _markAsPaidKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 12,
+          // Purely explanatory this time — tap anywhere (including the
+          // button itself) just dismisses. The dimmed overlay intercepts
+          // the tap regardless, so the real settle flow never fires here.
+          enableOverlayTab: true,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.top,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Mark as Paid',
+                description:
+                    'Tapping this adds a new payment record automatically '
+                    'and updates the balance. We won\'t actually do that '
+                    'here — just showing you how it works.',
+                hint: 'Tap anywhere to continue',
+                onClose: controller.skip,
+              ),
+            ),
+          ],
+        ),
+      ],
+      hideSkip: true,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      onSkip: () => true,
+    ).show(context: context);
+  }
 
   Future<void> _confirmAndSettle() async {
     final confirmed = await showDialog<bool>(
@@ -747,6 +929,7 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
                     const SizedBox(width: 10),
                   ],
                   Expanded(
+                    key: _markAsPaidKey,
                     child: _SolidButton(
                       label: 'Mark as Paid',
                       loading: _submitting,

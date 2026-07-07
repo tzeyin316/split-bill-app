@@ -1,5 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../data/repositories/group_repository.dart';
+import '../../onboarding/controllers/demo_data_controller.dart';
 
 class GroupResult {
   final bool success;
@@ -158,6 +159,10 @@ class GroupController {
   /// feeds, and history; use getMembersByGroup for pickers where a departed
   /// member shouldn't be selectable for a new expense or payment.
   Future<List<Map<String, dynamic>>> getAllMembersByGroup(String groupId) {
+    if (groupId == DemoDataController.demoGroupId) {
+      final userId = Supabase.instance.client.auth.currentUser?.id ?? '';
+      return Future.value(DemoDataController.instance.demoMembers(userId));
+    }
     return _repository.getAllMembersByGroup(groupId);
   }
 
