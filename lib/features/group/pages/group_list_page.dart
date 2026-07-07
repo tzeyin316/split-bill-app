@@ -28,6 +28,10 @@ class _GroupListPageState extends State<GroupListPage> {
   final _headerKey = GlobalKey();
   final _fabKey = GlobalKey();
   final _demoCardKey = GlobalKey();
+  // Invisible, zero-size, centered on screen — the intro step has nothing
+  // to actually spotlight (it's pure welcome text), so this anchors it to
+  // the middle of the screen instead of highlighting a real widget.
+  final _introAnchorKey = GlobalKey();
 
   @override
   void initState() {
@@ -78,9 +82,12 @@ class _GroupListPageState extends State<GroupListPage> {
         targets: [
           TargetFocus(
             identify: 'intro',
-            keyTarget: _headerKey,
-            shape: ShapeLightFocus.RRect,
-            radius: 12,
+            keyTarget: _introAnchorKey,
+            shape: ShapeLightFocus.Circle,
+            // Zero-size anchor + zero padding — no visible cutout, so the
+            // dim covers the whole screen with nothing highlighted.
+            radius: 0,
+            paddingFocus: 0,
             enableOverlayTab: true,
             enableTargetTab: true,
             contents: [
@@ -93,7 +100,6 @@ class _GroupListPageState extends State<GroupListPage> {
                       'it runs — including the group you\'ll see shortly — '
                       'is sample data, not your real groups.',
                   hint: 'Tap anywhere to continue',
-                  onClose: controller.skip,
                 ),
               ),
             ],
@@ -117,15 +123,17 @@ class _GroupListPageState extends State<GroupListPage> {
                       'Tap the button below to start a new group, or join '
                       'one using a code shared by a friend.',
                   hint: 'Tap the button to continue',
-                  onClose: controller.skip,
                 ),
               ),
             ],
           ),
         ],
-        hideSkip: true,
+        hideSkip: false,
+        alignSkip: Alignment.topRight,
         colorShadow: Colors.black,
         opacityShadow: 0.8,
+        focusAnimationDuration: const Duration(milliseconds: 700),
+        unFocusAnimationDuration: const Duration(milliseconds: 700),
         // Tapping the spotlighted FAB doesn't reach the real InkWell
         // underneath (the overlay intercepts it), so open the actual sheet
         // here — "like usual" — and continue the tour inside it.
@@ -210,15 +218,17 @@ class _GroupListPageState extends State<GroupListPage> {
                     'inside — expenses, activity, analysis, and tax '
                     'tracking. It\'ll disappear once you\'re done here.',
                 hint: 'Tap the group to continue',
-                onClose: controller.skip,
               ),
             ),
           ],
         ),
       ],
-      hideSkip: true,
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
       colorShadow: Colors.black,
       opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
       onClickTarget: (_) => _openGroup(DemoDataController.instance.demoGroup),
       onFinish: () =>
           CoachMarkController.instance.markSeen(CoachMarkController.groupList),
@@ -329,6 +339,14 @@ class _GroupListPageState extends State<GroupListPage> {
                   child: Icon(Icons.add_rounded, color: Colors.white, size: 28),
                 ),
               ),
+            ),
+          ),
+
+          // Invisible anchor for the intro coach mark step — centers it on
+          // screen since that step has no real widget to spotlight.
+          Center(
+            child: IgnorePointer(
+              child: SizedBox(key: _introAnchorKey, width: 0, height: 0),
             ),
           ),
         ],
@@ -580,75 +598,103 @@ class _AddGroupSheetState extends State<_AddGroupSheet> {
         // every run. Give the transition time to settle first.
         await Future.delayed(const Duration(milliseconds: 300));
         if (!mounted) return;
-        TutorialCoachMark(
-          targets: [
-            // Both steps are purely informational now — neither needs a
-            // real tap-through into Create/Join, so both just advance on
-            // tap-anywhere, in the same top-to-bottom order they appear.
-            TargetFocus(
-              identify: 'create_option',
-              keyTarget: _createKey,
-              shape: ShapeLightFocus.RRect,
-              radius: 12,
-              enableOverlayTab: true,
-              enableTargetTab: true,
-              contents: [
-                TargetContent(
-                  align: ContentAlign.top,
-                  builder: (context, controller) => CoachMarkContent(
-                    title: 'Starting fresh?',
-                    description: 'Create a new group and add everyone you\'re '
-                        'splitting expenses with.',
-                    hint: 'Tap anywhere to continue',
-                    onClose: controller.skip,
-                  ),
-                ),
-              ],
-            ),
-            TargetFocus(
-              identify: 'join_option',
-              keyTarget: _joinKey,
-              shape: ShapeLightFocus.RRect,
-              radius: 12,
-              // Tighter than the default 10 — the row's own internal
-              // padding already makes the target tall, so this keeps the
-              // highlight hugging the row instead of spilling further down.
-              paddingFocus: 4,
-              enableOverlayTab: true,
-              enableTargetTab: true,
-              contents: [
-                TargetContent(
-                  align: ContentAlign.top,
-                  builder: (context, controller) => CoachMarkContent(
-                    title: 'Already in a group?',
-                    description:
-                        'Use a code shared by a friend to join a group '
-                        'they\'ve already created.',
-                    hint: 'Tap anywhere to continue',
-                    onClose: controller.skip,
-                  ),
-                ),
-              ],
-            ),
-          ],
-          hideSkip: true,
-          colorShadow: Colors.black,
-          opacityShadow: 0.8,
-          // Neither step navigates for real anymore, so there's nothing
-          // to forward here — just close the sheet and hand back to the
-          // list page to reveal the demo group.
-          onFinish: () {
-            Navigator.of(context).pop();
-            widget.onSheetTutorialDone?.call();
-          },
-          onSkip: () {
-            Navigator.of(context).pop();
-            widget.onSkipTutorial?.call();
-            return true;
-          },
-        ).show(context: context);
+        _showCreateOptionCoachMark();
       });
     }
+  }
+
+  // Stage 1 — Create a New Group. Normal focus/unfocus transition, since
+  // this is the first thing shown once the sheet settles.
+  void _showCreateOptionCoachMark() {
+    if (!mounted) return;
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'create_option',
+          keyTarget: _createKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 12,
+          enableOverlayTab: true,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.top,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Starting fresh?',
+                description: 'Create a new group and add everyone you\'re '
+                    'splitting expenses with.',
+                hint: 'Tap anywhere to continue',
+              ),
+            ),
+          ],
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
+      onFinish: () => _showJoinOptionCoachMark(),
+      onSkip: () {
+        Navigator.of(context).pop();
+        widget.onSkipTutorial?.call();
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  // Stage 2 — Join an Existing Group. Straight cut in, no transition —
+  // doesn't need its own focus/unfocus animation.
+  void _showJoinOptionCoachMark() {
+    if (!mounted) return;
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'join_option',
+          keyTarget: _joinKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 12,
+          // Tighter than the default 10 — the row's own internal
+          // padding already makes the target tall, so this keeps the
+          // highlight hugging the row instead of spilling further down.
+          paddingFocus: 4,
+          enableOverlayTab: true,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.top,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Already in a group?',
+                description: 'Use a code shared by a friend to join a group '
+                    'they\'ve already created.',
+                hint: 'Tap anywhere to continue',
+              ),
+            ),
+          ],
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
+      // Neither step navigates for real anymore, so there's nothing to
+      // forward here — just close the sheet and hand back to the list
+      // page to reveal the demo group.
+      onFinish: () {
+        Navigator.of(context).pop();
+        widget.onSheetTutorialDone?.call();
+      },
+      onSkip: () {
+        Navigator.of(context).pop();
+        widget.onSkipTutorial?.call();
+        return true;
+      },
+    ).show(context: context);
   }
 
   @override

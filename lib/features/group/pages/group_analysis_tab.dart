@@ -41,9 +41,8 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
   // for the demo group, continuing the tour handed off from
   // GroupActivityTab/GroupDetailPage's earlier steps. This is the tour's
   // final leg, so it ends the whole tour rather than handing off further.
-  final _monthSelectorKey = GlobalKey();
-  final _periodDropdownKey = GlobalKey();
   final _personToggleKey = GlobalKey();
+  final _chartAndBreakdownKey = GlobalKey();
 
   @override
   bool get wantKeepAlive => true;
@@ -77,52 +76,14 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
 
   void _showCoachMark() {
     if (!mounted) return;
+    _showToggleCoachMark();
+  }
+
+  void _showToggleCoachMark() {
+    if (!mounted) return;
 
     TutorialCoachMark(
       targets: [
-        TargetFocus(
-          identify: 'analysis_month',
-          keyTarget: _monthSelectorKey,
-          shape: ShapeLightFocus.RRect,
-          radius: 14,
-          paddingFocus: 4,
-          enableOverlayTab: true,
-          enableTargetTab: true,
-          contents: [
-            TargetContent(
-              align: ContentAlign.bottom,
-              builder: (context, controller) => CoachMarkContent(
-                title: 'Browse by month',
-                description: 'Use the arrows, or tap the date itself, to step '
-                    'through months and see spending from any period.',
-                hint: 'Tap anywhere to continue',
-                onClose: controller.skip,
-              ),
-            ),
-          ],
-        ),
-        TargetFocus(
-          identify: 'analysis_period',
-          keyTarget: _periodDropdownKey,
-          shape: ShapeLightFocus.RRect,
-          radius: 12,
-          paddingFocus: 4,
-          enableOverlayTab: true,
-          enableTargetTab: true,
-          contents: [
-            TargetContent(
-              align: ContentAlign.bottom,
-              builder: (context, controller) => CoachMarkContent(
-                title: 'Change the view',
-                description:
-                    'Switch between Monthly, Annually, a custom Period, '
-                    'or All time.',
-                hint: 'Tap anywhere to continue',
-                onClose: controller.skip,
-              ),
-            ),
-          ],
-        ),
         TargetFocus(
           identify: 'analysis_toggle',
           keyTarget: _personToggleKey,
@@ -133,22 +94,81 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
           enableTargetTab: true,
           contents: [
             TargetContent(
-              align: ContentAlign.top,
+              align: ContentAlign.bottom,
               builder: (context, controller) => CoachMarkContent(
                 title: 'Group vs My Share',
                 description:
                     'Group shows everyone\'s spending combined. My Share '
                     'narrows it down to just the portion that\'s yours.',
-                hint: 'Tap anywhere to finish',
-                onClose: controller.skip,
+                hint: 'Tap anywhere to continue',
               ),
             ),
           ],
         ),
       ],
-      hideSkip: true,
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
       colorShadow: Colors.black,
       opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
+      onFinish: () => _showBreakdownCoachMark(),
+      onSkip: () {
+        _finishAnalysisSteps();
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  void _showBreakdownCoachMark() {
+    if (!mounted) return;
+
+    // The chart/breakdown only render once there's data (see build() below)
+    // — for the seeded demo group there always is, but guard it anyway
+    // rather than pointing a target at a widget that isn't in the tree.
+    if (_ctrl.grandTotal == 0) {
+      _finishAnalysisSteps();
+      return;
+    }
+
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'analysis_breakdown_combined',
+          keyTarget: _chartAndBreakdownKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 14,
+          paddingFocus: 4,
+          enableOverlayTab: true,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.bottom,
+              // Shrunk both insets facing away from the target (top) and
+              // facing it (bottom) — keeps the box more compact overall so
+              // it sits lower/closer to the chart while still leaving some
+              // clearance from the top of the page.
+              padding: const EdgeInsets.fromLTRB(8, 8, 20, 0),
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Spending by category',
+                description: 'The chart splits total spending into categories, '
+                    'and the exact total for each one is listed right '
+                    'below it.',
+                hint: 'Tap anywhere to finish',
+              ),
+            ),
+          ],
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      // Straight cut, no grow/shrink, no pulse.
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
       onFinish: () => _finishAnalysisSteps(),
       onSkip: () {
         _finishAnalysisSteps();
@@ -176,8 +196,6 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               filter_bar.AnalysisFilterBar(
-                leftSelectorKey: _monthSelectorKey,
-                periodDropdownKey: _periodDropdownKey,
                 personToggleKey: _personToggleKey,
               ),
               const SizedBox(height: 8),
@@ -196,32 +214,35 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
                     return const _EmptyState();
                   }
 
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Pie chart — white card background
-                      Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(14),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.04),
-                              blurRadius: 6,
-                              offset: const Offset(0, 2),
-                            ),
-                          ],
+                  return KeyedSubtree(
+                    key: _chartAndBreakdownKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Pie chart — white card background
+                        Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(14),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withOpacity(0.04),
+                                blurRadius: 6,
+                                offset: const Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                          child: pie_chart.AnalysisPieChart(
+                              baseCurrency: widget.baseCurrency),
                         ),
-                        child: pie_chart.AnalysisPieChart(
+
+                        const SizedBox(height: 8),
+
+                        // Category breakdown
+                        breakdown.AnalysisCategoryBreakdown(
                             baseCurrency: widget.baseCurrency),
-                      ),
-
-                      const SizedBox(height: 8),
-
-                      // Category breakdown
-                      breakdown.AnalysisCategoryBreakdown(
-                          baseCurrency: widget.baseCurrency),
-                    ],
+                      ],
+                    ),
                   );
                 },
               ),

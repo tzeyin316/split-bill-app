@@ -3,24 +3,22 @@ import 'package:flutter/material.dart';
 /// Shared content bubble rendered inside every TutorialCoachMark
 /// TargetContent, so all coach marks across the app look consistent
 /// instead of each screen styling its own. No step counter, no separate
-/// "advance" control — just the title, a short explanation, and a way to
-/// end the whole tutorial.
+/// "advance" control — just the title and a short explanation.
 ///
-/// [onClose] ("Skip Tutorial") always available — sits on its own line,
-/// anchored to the bottom-right corner, below the hint. Ends the whole
-/// tutorial immediately.
+/// Skipping the tutorial is handled by TutorialCoachMark's own native skip
+/// button (alignSkip: Alignment.topRight on every instance), not by this
+/// widget — keeps "skip" in one consistent, predictable spot on screen
+/// instead of wherever a given bubble happens to land.
 class CoachMarkContent extends StatelessWidget {
   final String title;
   final String description;
   final String hint;
-  final VoidCallback? onClose;
 
   const CoachMarkContent({
     super.key,
     required this.title,
     required this.description,
     this.hint = 'Tap to continue',
-    this.onClose,
   });
 
   @override
@@ -55,24 +53,6 @@ class CoachMarkContent extends StatelessWidget {
             color: Colors.white.withValues(alpha: 0.5),
           ),
         ),
-        if (onClose != null) ...[
-          const SizedBox(height: 18),
-          Align(
-            alignment: Alignment.bottomRight,
-            child: GestureDetector(
-              onTap: onClose,
-              behavior: HitTestBehavior.opaque,
-              child: Text(
-                'Skip Tutorial',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white.withValues(alpha: 0.6),
-                ),
-              ),
-            ),
-          ),
-        ],
       ],
     );
   }

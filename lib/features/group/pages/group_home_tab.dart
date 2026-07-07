@@ -74,7 +74,8 @@ class GroupHomeTabState extends State<GroupHomeTab> {
       // Wait for the frame the notifiers above just triggered, so the
       // metric cards and (if any) the first balance tile are actually
       // laid out before TutorialCoachMark measures their GlobalKeys.
-      WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowCoachMark());
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => _maybeShowCoachMark());
     });
   }
 
@@ -108,8 +109,10 @@ class GroupHomeTabState extends State<GroupHomeTab> {
   }
 
   void _showCoachMarkTutorial() {
-    final debts = _controller.debts.value;
+    _showOverviewCoachMark();
+  }
 
+  void _showOverviewCoachMark() {
     TutorialCoachMark(
       targets: [
         TargetFocus(
@@ -117,6 +120,10 @@ class GroupHomeTabState extends State<GroupHomeTab> {
           keyTarget: _metricsKey,
           shape: ShapeLightFocus.RRect,
           radius: 14,
+          // Shrunk from the default (10) — the four cards span close to
+          // the full width, so the default padding was spilling past
+          // them left/right.
+          paddingFocus: 4,
           enableOverlayTab: true,
           enableTargetTab: true,
           contents: [
@@ -129,48 +136,69 @@ class GroupHomeTabState extends State<GroupHomeTab> {
                     'the group\'s total, and — once everything\'s netted '
                     'out — what you owe or are owed.',
                 hint: 'Tap anywhere to continue',
-                onClose: controller.skip,
               ),
             ),
           ],
         ),
-        if (debts.isNotEmpty)
-          TargetFocus(
-            identify: 'first_balance',
-            keyTarget: _firstDebtKey,
-            shape: ShapeLightFocus.RRect,
-            radius: 14,
-            // Same reasoning as GroupListPage's FAB/demo-card steps: this
-            // one needs the real tap, not a tap-anywhere dismiss, so it's
-            // the actual balance tile that opens next.
-            enableOverlayTab: false,
-            enableTargetTab: true,
-            contents: [
-              TargetContent(
-                align: ContentAlign.top,
-                builder: (context, controller) => CoachMarkContent(
-                  title: 'Settling up',
-                  description:
-                      'Tap a balance to see the details and the "Mark as '
-                      'Paid" button — that\'s how a debt gets cleared once '
-                      'money actually changes hands.',
-                  hint: 'Tap the balance to continue',
-                  onClose: controller.skip,
-                ),
-              ),
-            ],
-          ),
       ],
-      hideSkip: true,
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
       colorShadow: Colors.black,
       opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
+      onFinish: () => _showFirstBalanceCoachMark(),
+      onSkip: () => true,
+    ).show(context: context);
+  }
+
+  void _showFirstBalanceCoachMark() {
+    final debts = _controller.debts.value;
+    if (debts.isEmpty) return;
+
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'first_balance',
+          keyTarget: _firstDebtKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 14,
+          // Same reasoning as GroupListPage's FAB/demo-card steps: this
+          // one needs the real tap, not a tap-anywhere dismiss, so it's
+          // the actual balance tile that opens next.
+          enableOverlayTab: false,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.top,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Settling up',
+                description:
+                    'Tap a balance to see the details and the "Mark as '
+                    'Paid" button — that\'s how a debt gets cleared once '
+                    'money actually changes hands.',
+                hint: 'Tap the balance to continue',
+              ),
+            ),
+          ],
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      // Straight cut onto this step, but pulses in place once there.
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: true,
       // The dimmed overlay intercepts the tap before it reaches the real
       // _DebtTile underneath, so forward it here — this opens the exact
       // same sheet a real balance would, nothing about it is mocked up.
       // showTutorial: true carries the tour into the sheet's own
       // "Mark as Paid" step.
       onClickTarget: (target) {
-        if (target.identify == 'first_balance' && debts.isNotEmpty) {
+        if (target.identify == 'first_balance') {
           _openDebtDetail(debts.first, showTutorial: true);
         }
       },
@@ -729,8 +757,9 @@ class _DebtDetailSheet extends StatefulWidget {
 class _DebtDetailSheetState extends State<_DebtDetailSheet> {
   bool _submitting = false;
 
-  // Coach mark target — see _showMarkAsPaidCoachMark() below. Only used
+  // Coach mark targets — see _showMarkAsPaidCoachMark() below. Only used
   // when this sheet was opened as the final step of the group-home tour.
+  final _heroKey = GlobalKey();
   final _markAsPaidKey = GlobalKey();
 
   bool get _iAmCreditor => widget.debt.creditorId == widget.myMemberId;
@@ -755,6 +784,26 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
     TutorialCoachMark(
       targets: [
         TargetFocus(
+          identify: 'balance_hero',
+          keyTarget: _heroKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 16,
+          enableOverlayTab: true,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.top,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Who owes who',
+                description:
+                    'This shows exactly who owes who, and how much, for '
+                    'this one balance.',
+                hint: 'Tap anywhere to continue',
+              ),
+            ),
+          ],
+        ),
+        TargetFocus(
           identify: 'mark_as_paid',
           keyTarget: _markAsPaidKey,
           shape: ShapeLightFocus.RRect,
@@ -774,15 +823,19 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
                     'and updates the balance. We won\'t actually do that '
                     'here — just showing you how it works.',
                 hint: 'Tap anywhere to continue',
-                onClose: controller.skip,
               ),
             ),
           ],
         ),
       ],
-      hideSkip: true,
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
       colorShadow: Colors.black,
       opacityShadow: 0.8,
+      // Straight cut between steps, no grow/shrink, no pulse.
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
       // Tapping through (rather than skipping) is the tour's "next" —
       // close this sheet and hand off to GroupDetailPage, which spotlights
       // the Activity tab in the bottom nav next.
@@ -886,6 +939,7 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
               child: Container(
+                key: _heroKey,
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(vertical: 24),
                 decoration: BoxDecoration(

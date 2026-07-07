@@ -73,7 +73,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
 
   // ── More options popup ─────────────────────────────────────────────────────
 
-  void _showMoreMenu(BuildContext buttonContext) async {
+  Future<void> _showMoreMenu(BuildContext buttonContext) async {
     final renderBox = _menuKey.currentContext?.findRenderObject() as RenderBox?;
     final overlay =
         Navigator.of(context).overlay!.context.findRenderObject() as RenderBox;
@@ -87,9 +87,9 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
       color: Colors.white,
       elevation: 4,
       shadowColor: Colors.black.withValues(alpha: 0.10),
-      shape: RoundedRectangleBorder(
+      shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.zero,
-        side: const BorderSide(color: AppColors.border, width: 0.6),
+        side: BorderSide(color: AppColors.border, width: 0.6),
       ),
       position: RelativeRect.fromLTRB(
         offset.dx - 140,
@@ -277,15 +277,17 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                       'The Activity tab lists everything logged in this '
                       'group — expenses and payments — newest first.',
                   hint: 'Tap Activity to continue',
-                  onClose: controller.skip,
                 ),
               ),
             ],
           ),
         ],
-        hideSkip: true,
+        hideSkip: false,
+        alignSkip: Alignment.topRight,
         colorShadow: Colors.black,
         opacityShadow: 0.8,
+        focusAnimationDuration: const Duration(milliseconds: 700),
+        unFocusAnimationDuration: const Duration(milliseconds: 700),
         // The dimmed overlay intercepts the tap before it reaches the real
         // nav item, so forward it here — this is the exact same tab switch
         // a real tap would do, then it hands off to the Activity tab's tour.
@@ -310,7 +312,14 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
   void _continueTourToAnalysis() {
     if (widget.groupId != DemoDataController.demoGroupId) return;
     if (!mounted) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    // Unlike _continueTourToActivity (fired directly off GroupHomeTab's own
+    // tour finishing, no navigation involved), this one fires right after
+    // Navigator.pop() unwinds ExpenseDetailPage. That pop's Future completes
+    // as soon as pop() is called — not once its slide transition actually
+    // finishes — so a single post-frame callback here was measuring
+    // _analysisNavKey mid-transition and grabbing a stale/wrong position.
+    // Give the transition time to fully settle first.
+    Future.delayed(const Duration(milliseconds: 300), () {
       if (!mounted) return;
       TutorialCoachMark(
         targets: [
@@ -331,15 +340,17 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                       'The Analysis tab breaks down spending by category, '
                       'so you can see where the group\'s money is going.',
                   hint: 'Tap Analysis to continue',
-                  onClose: controller.skip,
                 ),
               ),
             ],
           ),
         ],
-        hideSkip: true,
+        hideSkip: false,
+        alignSkip: Alignment.topRight,
         colorShadow: Colors.black,
         opacityShadow: 0.8,
+        focusAnimationDuration: const Duration(milliseconds: 700),
+        unFocusAnimationDuration: const Duration(milliseconds: 700),
         onClickTarget: (target) {
           if (target.identify != 'analysis_nav') return;
           setState(() => _tabIndex = 2);
@@ -355,49 +366,61 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
   // ── Coach mark tutorial hand-off, part 3 (demo group only) ─────────────────
   //
   // Called by GroupAnalysisTab (via onTourFinished) once its own steps are
-  // done. The more-options button lives in the persistent AppBar (visible
-  // on every tab), so no tab switch is needed here — just spotlight it in
-  // place using the same _menuKey the real button already carries, then
-  // pop straight back to Group List once dismissed.
+  // done. Rather than spotlighting the closed ⋮ button and describing what's
+  // inside via text alone, this shows the coach mark's dim+caption AND opens
+  // the real menu on top of it in the same breath — same "show the actual
+  // UI" approach as the add-sheet walkthrough earlier in the tour.
   void _continueTourToMoreOptions() {
     if (widget.groupId != DemoDataController.demoGroupId) return;
     if (!mounted) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      TutorialCoachMark(
-        targets: [
-          TargetFocus(
-            identify: 'more_options',
-            keyTarget: _menuKey,
-            shape: ShapeLightFocus.RRect,
-            radius: 16,
-            paddingFocus: 4,
-            enableOverlayTab: true,
-            enableTargetTab: false,
-            contents: [
-              TargetContent(
-                align: ContentAlign.bottom,
-                builder: (context, controller) => CoachMarkContent(
-                  title: 'More options',
-                  description: 'Tap here any time to edit the group, share the '
-                      'invite code with others, or leave the group.',
-                  hint: 'Tap anywhere to continue',
-                  onClose: controller.skip,
-                ),
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _showMoreOptionsCoachMark());
+  }
+
+  void _showMoreOptionsCoachMark() {
+    if (!mounted) return;
+
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'more_options',
+          keyTarget: _menuKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 12,
+          paddingFocus: 4,
+          enableOverlayTab: true,
+          enableTargetTab: false,
+          contents: [
+            TargetContent(
+              align: ContentAlign.bottom,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'More options',
+                description:
+                    'Edit the group, share the invite code, or leave — '
+                    'all from here.',
+                hint: 'Tap anywhere to finish',
               ),
-            ],
-          ),
-        ],
-        hideSkip: true,
-        colorShadow: Colors.black,
-        opacityShadow: 0.8,
-        onFinish: () => _endWholeTour(),
-        onSkip: () {
-          _endWholeTour();
-          return true;
-        },
-      ).show(context: context);
-    });
+            ),
+          ],
+        ),
+      ],
+      hideSkip: false,
+      // Nudged in from the extreme corner so it sits beside the real ⋮
+      // button instead of overlapping it — that button is right at the
+      // corner itself.
+      alignSkip: const Alignment(0.55, -1.0),
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      // Straight cut, no grow/shrink — same treatment as the Analysis tab.
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
+      onFinish: () => _endWholeTour(),
+      onSkip: () {
+        _endWholeTour();
+        return true;
+      },
+    ).show(context: context);
   }
 
   /// Genuinely the last step of the whole tour — flips DemoDataController
