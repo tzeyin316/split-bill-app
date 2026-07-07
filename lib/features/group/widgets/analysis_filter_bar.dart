@@ -7,7 +7,20 @@ import '../../../models/analysis_filter.dart';
 import '../../../core/theme/app_theme.dart';
 
 class AnalysisFilterBar extends StatelessWidget {
-  const AnalysisFilterBar({super.key});
+  // Optional — only passed by GroupAnalysisTab's tour so the left
+  // date/month selector, the right period dropdown, and the Group/My
+  // Share toggle can each be spotlighted individually. Unused (and
+  // harmless) otherwise.
+  final GlobalKey? leftSelectorKey;
+  final GlobalKey? periodDropdownKey;
+  final GlobalKey? personToggleKey;
+
+  const AnalysisFilterBar({
+    super.key,
+    this.leftSelectorKey,
+    this.periodDropdownKey,
+    this.personToggleKey,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -25,41 +38,47 @@ class AnalysisFilterBar extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             // Left: compact nav OR period fields
-            isPeriod
-                ? _PeriodRow(filter: filter, ctrl: ctrl)
-                : Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _NavArrow(
-                        icon: Icons.chevron_left,
-                        enabled: showArrows && filter.canStepBackward,
-                        onTap: () => ctrl.step(-1),
-                      ),
-                      GestureDetector(
-                        onTap: filter.type == DateFilterType.month
-                            ? () => _pickMonth(context, ctrl, filter)
-                            : null,
-                        child: Text(
-                          filter.label,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textPrimary,
+            KeyedSubtree(
+              key: leftSelectorKey,
+              child: isPeriod
+                  ? _PeriodRow(filter: filter, ctrl: ctrl)
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _NavArrow(
+                          icon: Icons.chevron_left,
+                          enabled: showArrows && filter.canStepBackward,
+                          onTap: () => ctrl.step(-1),
+                        ),
+                        GestureDetector(
+                          onTap: filter.type == DateFilterType.month
+                              ? () => _pickMonth(context, ctrl, filter)
+                              : null,
+                          child: Text(
+                            filter.label,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textPrimary,
+                            ),
                           ),
                         ),
-                      ),
-                      _NavArrow(
-                        icon: Icons.chevron_right,
-                        enabled: showArrows && filter.canStepForward,
-                        onTap: () => ctrl.step(1),
-                      ),
-                    ],
-                  ),
+                        _NavArrow(
+                          icon: Icons.chevron_right,
+                          enabled: showArrows && filter.canStepForward,
+                          onTap: () => ctrl.step(1),
+                        ),
+                      ],
+                    ),
+            ),
             // Right: dropdown
-            _FilterDropdown(
-              current: filter.type,
-              onSelected: (type) =>
-                  _onTypeSelected(context, ctrl, type, filter),
+            KeyedSubtree(
+              key: periodDropdownKey,
+              child: _FilterDropdown(
+                current: filter.type,
+                onSelected: (type) =>
+                    _onTypeSelected(context, ctrl, type, filter),
+              ),
             ),
           ],
         ),
@@ -67,9 +86,12 @@ class AnalysisFilterBar extends StatelessWidget {
         const SizedBox(height: 10),
 
         // ── Group / My share toggle — full width, no amounts ─────────────────
-        _PersonToggle(
-          myShareOnly: filter.myShareOnly,
-          onChanged: ctrl.setMyShareOnly,
+        KeyedSubtree(
+          key: personToggleKey,
+          child: _PersonToggle(
+            myShareOnly: filter.myShareOnly,
+            onChanged: ctrl.setMyShareOnly,
+          ),
         ),
       ],
     );

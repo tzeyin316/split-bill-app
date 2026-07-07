@@ -3,10 +3,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/receipt_scan_api.dart';
 import '../../../models/receipt_scan_result_model.dart';
 import '../../onboarding/controllers/demo_data_controller.dart';
+import '../../onboarding/widgets/coach_mark_content.dart';
 import '../../tax/controllers/tax_controller.dart';
 import '../controllers/expense_controller.dart';
 import '../controllers/group_controller.dart';
@@ -37,6 +39,10 @@ class GroupActivityTab extends StatefulWidget {
   // clears. Lets the parent (e.g. GroupDetailPage) disable the bottom tab
   // bar for the duration so it can't be tapped mid-scan.
   final ValueChanged<bool>? onLoadingOverlayChanged;
+  // Demo-tour hand-off — called once the first-expense step's detail page
+  // has been shown and dismissed, so the parent can spotlight the Analysis
+  // nav item next. Only ever fires for the demo group.
+  final VoidCallback? onContinueTourToAnalysis;
 
   const GroupActivityTab({
     super.key,
@@ -46,6 +52,7 @@ class GroupActivityTab extends StatefulWidget {
     required this.bottomPadding,
     this.onDataChanged,
     this.onLoadingOverlayChanged,
+    this.onContinueTourToAnalysis,
   });
 
   @override
@@ -68,6 +75,21 @@ class GroupActivityTabState extends State<GroupActivityTab> {
 
   _ActivityFilter _activeFilter = _ActivityFilter.all;
 
+  // Coach mark targets — see showCoachMarkTutorial() below. Only ever used
+  // for the demo group, continuing the tour handed off from
+  // GroupHomeTab/GroupDetailPage's earlier steps.
+  final _segmentedKey = GlobalKey();
+  final _addButtonKey = GlobalKey();
+  final _firstExpenseKey = GlobalKey();
+
+  // Add-sheet option keys — only populated while the tour's own copy of the
+  // sheet is open (see _showAddSheetForTour), so each row can be spotlighted
+  // and explained one at a time.
+  final _uploadOptionKey = GlobalKey();
+  final _cameraOptionKey = GlobalKey();
+  final _manualOptionKey = GlobalKey();
+  final _paymentOptionKey = GlobalKey();
+
   String get _userId => _client.auth.currentUser?.id ?? '';
 
   List<_FeedItem> get _filteredFeed {
@@ -88,6 +110,230 @@ class GroupActivityTabState extends State<GroupActivityTab> {
   }
 
   Future<void> reload() => _load();
+
+  // ── Coach mark tutorial (demo group only) ─────────────────────────────────
+  void showCoachMarkTutorial() {
+    if (widget.groupId != DemoDataController.demoGroupId) return;
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showCoachMark());
+  }
+
+  void _showCoachMark() {
+    if (!mounted) return;
+
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'activity_segmented',
+          keyTarget: _segmentedKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 24,
+          enableOverlayTab: true,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.bottom,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Filter the activity',
+                description:
+                    'Switch between All, Expenses, and Payments to narrow '
+                    'down what shows in the list below.',
+                hint: 'Tap anywhere to continue',
+                onClose: controller.skip,
+              ),
+            ),
+          ],
+        ),
+        TargetFocus(
+          identify: 'activity_add',
+          keyTarget: _addButtonKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 16,
+          // Forced tap (matches the pattern used for activity_nav in
+          // GroupDetailPage) — the real button opens the real sheet so the
+          // next step can walk through its actual options.
+          enableOverlayTab: false,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.top,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Add an expense or payment',
+                description:
+                    'Tap here to see everything you can log — let\'s take '
+                    'a look at each option.',
+                hint: 'Tap the button to continue',
+                onClose: controller.skip,
+              ),
+            ),
+          ],
+        ),
+      ],
+      hideSkip: true,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      onClickTarget: (target) {
+        if (target.identify == 'activity_add') {
+          _showAddSheetForTour();
+        }
+      },
+      onSkip: () => true,
+    ).show(context: context);
+  }
+
+  // ── Tour: walk through the add-sheet options ──────────────────────────────
+
+  /// Opens the real _AddSheet (bypassing the demo-group block that
+  /// _showAddSheet applies) purely so its rows exist on screen to spotlight.
+  /// Row taps are no-ops here — this step is a walkthrough, not a live
+  /// action, so nothing should actually launch the camera/picker/forms
+  /// against the demo group.
+  void _showAddSheetForTour() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isDismissible: false,
+      enableDrag: false,
+      builder: (_) => _AddSheet(
+        onExpenseTap: (_) {},
+        onPaymentTap: () {},
+        uploadKey: _uploadOptionKey,
+        cameraKey: _cameraOptionKey,
+        manualKey: _manualOptionKey,
+        paymentKey: _paymentOptionKey,
+      ),
+    );
+    // Same 300ms rule as every other bottom-sheet coach mark in this app —
+    // position measurement is unreliable until the sheet's entrance
+    // animation settles.
+    Future.delayed(const Duration(milliseconds: 300), () {
+      if (mounted) _showAddSheetOptionsCoachMark();
+    });
+  }
+
+  void _showAddSheetOptionsCoachMark() {
+    if (!mounted) return;
+
+    TargetFocus optionTarget({
+      required String identify,
+      required GlobalKey key,
+      required String title,
+      required String description,
+    }) {
+      return TargetFocus(
+        identify: identify,
+        keyTarget: key,
+        shape: ShapeLightFocus.RRect,
+        radius: 12,
+        paddingFocus: 2,
+        enableOverlayTab: true,
+        enableTargetTab: true,
+        contents: [
+          TargetContent(
+            align: ContentAlign.top,
+            builder: (context, controller) => CoachMarkContent(
+              title: title,
+              description: description,
+              hint: 'Tap anywhere to continue',
+              onClose: controller.skip,
+            ),
+          ),
+        ],
+      );
+    }
+
+    TutorialCoachMark(
+      targets: [
+        optionTarget(
+          identify: 'sheet_upload',
+          key: _uploadOptionKey,
+          title: 'Upload Image',
+          description:
+              'Pick a receipt photo from your gallery. We\'ll scan it with '
+              'AI and pre-fill the amount, items, and tax for you.',
+        ),
+        optionTarget(
+          identify: 'sheet_camera',
+          key: _cameraOptionKey,
+          title: 'Take a Photo',
+          description:
+              'Snap a receipt with your camera right now — same AI scan '
+              'as Upload Image, just skipping the gallery.',
+        ),
+        optionTarget(
+          identify: 'sheet_manual',
+          key: _manualOptionKey,
+          title: 'Manual Record',
+          description:
+              'Skip the receipt entirely and fill in an expense — amount, '
+              'category, and who paid — by hand.',
+        ),
+        optionTarget(
+          identify: 'sheet_payment',
+          key: _paymentOptionKey,
+          title: 'Record Payment',
+          description:
+              'Log a settlement between members, like when someone pays '
+              'back what they owe, separate from an expense.',
+        ),
+      ],
+      hideSkip: true,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      onFinish: () {
+        if (mounted) Navigator.pop(context); // close the sheet
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => _showFirstExpenseCoachMark());
+      },
+      onSkip: () {
+        if (mounted) Navigator.pop(context);
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  // ── Tour: hand off to the first expense card ──────────────────────────────
+
+  void _showFirstExpenseCoachMark() {
+    if (!mounted) return;
+    final firstExpense = _feed.where((i) => i.isExpense).firstOrNull;
+    if (firstExpense == null) return;
+
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'first_expense',
+          keyTarget: _firstExpenseKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 14,
+          enableOverlayTab: false,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.top,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'See the full breakdown',
+                description:
+                    'Tap an expense to see who paid, how it was split, '
+                    'and the receipt if one was attached.',
+                hint: 'Tap the expense to continue',
+                onClose: controller.skip,
+              ),
+            ),
+          ],
+        ),
+      ],
+      hideSkip: true,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      onClickTarget: (target) {
+        if (target.identify == 'first_expense') {
+          _openExpenseDetail(firstExpense, continueTourAfter: true);
+        }
+      },
+      onSkip: () => true,
+    ).show(context: context);
+  }
 
   Future<void> _load() async {
     setState(() {
@@ -187,7 +433,8 @@ class GroupActivityTabState extends State<GroupActivityTab> {
     }
   }
 
-  Future<void> _openExpenseDetail(_FeedItem item) async {
+  Future<void> _openExpenseDetail(_FeedItem item,
+      {bool continueTourAfter = false}) async {
     final args = ExpenseDetailArgs(
       id: item.id,
       date: item.date,
@@ -234,6 +481,14 @@ class GroupActivityTabState extends State<GroupActivityTab> {
 
     // User is back — now reload activity list if anything changed
     if (_changed && mounted) await _load();
+
+    // Tour hand-off — ExpenseDetailPage shows its own "what's on this page"
+    // coach mark and pops itself when that's dismissed (see its
+    // DemoDataController.instance.isActive check there), so by the time
+    // we're back here that step is already finished. Continue into Analysis.
+    if (continueTourAfter && mounted) {
+      widget.onContinueTourToAnalysis?.call();
+    }
 
     // If the detail page returned an ExpenseEditRequest, push the edit page.
     if (result is ExpenseEditRequest && mounted) {
@@ -525,6 +780,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
                     child: _ActivitySegmentedControl(
+                      key: _segmentedKey,
                       selected: _activeFilter,
                       onChanged: (v) => setState(() => _activeFilter = v),
                     ),
@@ -587,6 +843,16 @@ class GroupActivityTabState extends State<GroupActivityTab> {
                           final item = filtered[i];
                           final showDateHeader = i == 0 ||
                               !_sameDay(filtered[i - 1].date, item.date);
+                          // Coach mark target — the topmost expense card in
+                          // the feed (see showCoachMarkTutorial() above),
+                          // found fresh each build so it stays correct if
+                          // the feed changes.
+                          final isFirstExpenseCard = item.isExpense &&
+                              item.id ==
+                                  filtered
+                                      .where((f) => f.isExpense)
+                                      .firstOrNull
+                                      ?.id;
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -605,6 +871,9 @@ class GroupActivityTabState extends State<GroupActivityTab> {
                                 ),
                               ],
                               GestureDetector(
+                                key: isFirstExpenseCard
+                                    ? _firstExpenseKey
+                                    : null,
                                 onTap: item.isExpense
                                     ? () => _openExpenseDetail(item)
                                     : () => _openPaymentDetail(item),
@@ -627,7 +896,10 @@ class GroupActivityTabState extends State<GroupActivityTab> {
         Positioned(
           right: 20,
           bottom: 16 + 62 + 12 + MediaQuery.of(context).padding.bottom,
-          child: _AddButton(onTap: _showAddSheet),
+          child: KeyedSubtree(
+            key: _addButtonKey,
+            child: _AddButton(onTap: _showAddSheet),
+          ),
         ),
       ],
     );
@@ -739,6 +1011,7 @@ class _ActivitySegmentedControl extends StatelessWidget {
   final ValueChanged<_ActivityFilter> onChanged;
 
   const _ActivitySegmentedControl({
+    super.key,
     required this.selected,
     required this.onChanged,
   });
@@ -1089,8 +1362,21 @@ class _AddButton extends StatelessWidget {
 class _AddSheet extends StatelessWidget {
   final ValueChanged<String> onExpenseTap; // 'upload' | 'camera' | 'manual'
   final VoidCallback onPaymentTap;
+  // Optional — only passed by the tour's _showAddSheetForTour() so each row
+  // can be individually spotlighted. Unused (and harmless) otherwise.
+  final GlobalKey? uploadKey;
+  final GlobalKey? cameraKey;
+  final GlobalKey? manualKey;
+  final GlobalKey? paymentKey;
 
-  const _AddSheet({required this.onExpenseTap, required this.onPaymentTap});
+  const _AddSheet({
+    required this.onExpenseTap,
+    required this.onPaymentTap,
+    this.uploadKey,
+    this.cameraKey,
+    this.manualKey,
+    this.paymentKey,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -1129,18 +1415,21 @@ class _AddSheet extends StatelessWidget {
                     letterSpacing: 0.4)),
           ),
           _SheetRow(
+            key: uploadKey,
             icon: Icons.add_photo_alternate_outlined,
             label: 'Upload Image',
             onTap: () => onExpenseTap('upload'),
           ),
           const _Divider(),
           _SheetRow(
+            key: cameraKey,
             icon: Icons.camera_alt_outlined,
             label: 'Take a Photo',
             onTap: () => onExpenseTap('camera'),
           ),
           const _Divider(),
           _SheetRow(
+            key: manualKey,
             icon: Icons.edit_outlined,
             label: 'Manual Record',
             onTap: () => onExpenseTap('manual'),
@@ -1156,6 +1445,7 @@ class _AddSheet extends StatelessWidget {
                     letterSpacing: 0.4)),
           ),
           _SheetRow(
+            key: paymentKey,
             icon: Icons.edit_outlined,
             label: 'Record Payment',
             onTap: onPaymentTap,
@@ -1173,7 +1463,10 @@ class _SheetRow extends StatelessWidget {
   final VoidCallback onTap;
 
   const _SheetRow(
-      {required this.icon, required this.label, required this.onTap});
+      {super.key,
+      required this.icon,
+      required this.label,
+      required this.onTap});
 
   @override
   Widget build(BuildContext context) {

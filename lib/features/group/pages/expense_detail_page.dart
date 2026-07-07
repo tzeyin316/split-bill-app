@@ -2,10 +2,12 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/expense_utils.dart';
 import '../../../core/widgets/confirm_delete_dialog.dart';
 import '../../onboarding/controllers/demo_data_controller.dart';
+import '../../onboarding/widgets/coach_mark_content.dart';
 import '../controllers/expense_controller.dart';
 import '../../tax/controllers/tax_controller.dart';
 import 'expense_sheet.dart';
@@ -54,6 +56,15 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
   Map<String, Map<String, double>> _itemAssignments = {};
   String? _receiptOnlinePath;
   String? _receiptLocalPath;
+
+  // Coach mark target — the hero amount/description block at the top of
+  // the page. Only ever spotlighted as the tour's final step, continuing
+  // the tour handed off from GroupActivityTab's first-expense step.
+  final _heroKey = GlobalKey();
+  // Coach mark target — the AppBar's back arrow, spotlighted as a forced
+  // real tap once the hero explainer is dismissed, so the user learns
+  // where to go back from rather than being auto-popped.
+  final _backButtonKey = GlobalKey();
 
   @override
   void initState() {
@@ -113,10 +124,89 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
           _receiptLocalPath = receipt?['local_path'] as String?;
           _loadingDetail = false;
         });
+        _maybeShowTourCoachMark();
       }
     } catch (_) {
       if (mounted) setState(() => _loadingDetail = false);
     }
+  }
+
+  // ── Coach mark tutorial (demo group only) ─────────────────────────────────
+
+  void _maybeShowTourCoachMark() {
+    if (widget.groupId != DemoDataController.demoGroupId) return;
+    if (!DemoDataController.instance.isActive) return;
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showTourCoachMark());
+  }
+
+  void _showTourCoachMark() {
+    if (!mounted) return;
+
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'expense_detail_overview',
+          keyTarget: _heroKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 20,
+          paddingFocus: 6,
+          enableOverlayTab: true,
+          enableTargetTab: false,
+          contents: [
+            TargetContent(
+              align: ContentAlign.bottom,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Bill Details',
+                description:
+                    'Everything about this expense lives here — who paid, '
+                    'how it\'s split between members, plus any items, tax, '
+                    'and receipt attached to it.',
+                hint: 'Tap anywhere to continue',
+                onClose: controller.skip,
+              ),
+            ),
+          ],
+        ),
+        TargetFocus(
+          identify: 'expense_detail_back',
+          keyTarget: _backButtonKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 16,
+          paddingFocus: 4,
+          enableOverlayTab: false,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.bottom,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Head back',
+                description:
+                    'Tap the arrow any time to return to the Activity list.',
+                hint: 'Tap the arrow to continue',
+                onClose: controller.skip,
+              ),
+            ),
+          ],
+        ),
+      ],
+      hideSkip: true,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      onClickTarget: (target) {
+        if (target.identify == 'expense_detail_back') {
+          _endTourStepAndReturn();
+        }
+      },
+      onSkip: () {
+        _endTourStepAndReturn();
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  void _endTourStepAndReturn() {
+    if (mounted) Navigator.pop(context);
   }
 
   // ── Edit ────────────────────────────────────────────────────────────────────
@@ -364,10 +454,13 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
             surfaceTintColor: Colors.transparent,
             elevation: 0,
             pinned: true,
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back_rounded,
-                  color: AppColors.textPrimary),
-              onPressed: () => Navigator.pop(context),
+            leading: KeyedSubtree(
+              key: _backButtonKey,
+              child: IconButton(
+                icon: const Icon(Icons.arrow_back_rounded,
+                    color: AppColors.textPrimary),
+                onPressed: () => Navigator.pop(context),
+              ),
             ),
             title: const Text(
               'Bill Details',
@@ -399,7 +492,7 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
               sliver: SliverList(
                 delegate: SliverChildListDelegate([
                   // ── Hero ───────────────────────────────────────────────────
-                  _HeroSection(item: item),
+                  KeyedSubtree(key: _heroKey, child: _HeroSection(item: item)),
                   const SizedBox(height: 28),
 
                   // ── Overview ───────────────────────────────────────────────

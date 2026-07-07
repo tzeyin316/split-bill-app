@@ -2,7 +2,10 @@
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../onboarding/controllers/demo_data_controller.dart';
+import '../../onboarding/widgets/coach_mark_content.dart';
 import '../controllers/analysis_controller.dart';
 import '../widgets/analysis_filter_bar.dart' as filter_bar;
 import '../widgets/analysis_pie_chart.dart' as pie_chart;
@@ -12,12 +15,17 @@ class GroupAnalysisTab extends StatefulWidget {
   final String groupId;
   final String baseCurrency;
   final double bottomPadding;
+  // Demo-tour hand-off — called once this tab's own coach mark steps are
+  // done, so the parent (GroupDetailPage) can continue into the "more
+  // options" explainer. Only ever fires for the demo group.
+  final VoidCallback? onTourFinished;
 
   const GroupAnalysisTab({
     super.key,
     required this.groupId,
     required this.baseCurrency,
     required this.bottomPadding,
+    this.onTourFinished,
   });
 
   @override
@@ -28,6 +36,14 @@ class GroupAnalysisTab extends StatefulWidget {
 class GroupAnalysisTabState extends State<GroupAnalysisTab>
     with AutomaticKeepAliveClientMixin {
   late final AnalysisController _ctrl;
+
+  // Coach mark targets — see showCoachMarkTutorial() below. Only ever used
+  // for the demo group, continuing the tour handed off from
+  // GroupActivityTab/GroupDetailPage's earlier steps. This is the tour's
+  // final leg, so it ends the whole tour rather than handing off further.
+  final _monthSelectorKey = GlobalKey();
+  final _periodDropdownKey = GlobalKey();
+  final _personToggleKey = GlobalKey();
 
   @override
   bool get wantKeepAlive => true;
@@ -49,6 +65,105 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
   /// (expense added, edited, deleted, or user switches to this tab).
   void reload() => _ctrl.init(widget.groupId);
 
+  // ── Coach mark tutorial (demo group only) ─────────────────────────────────
+  void showCoachMarkTutorial() {
+    if (widget.groupId != DemoDataController.demoGroupId) return;
+    if (!mounted) return;
+    // Unlike the chart/breakdown below it, the filter bar is rendered
+    // unconditionally (above the loading/error/empty states), so there's
+    // no need to wait on _ctrl here.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showCoachMark());
+  }
+
+  void _showCoachMark() {
+    if (!mounted) return;
+
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'analysis_month',
+          keyTarget: _monthSelectorKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 14,
+          paddingFocus: 4,
+          enableOverlayTab: true,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.bottom,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Browse by month',
+                description: 'Use the arrows, or tap the date itself, to step '
+                    'through months and see spending from any period.',
+                hint: 'Tap anywhere to continue',
+                onClose: controller.skip,
+              ),
+            ),
+          ],
+        ),
+        TargetFocus(
+          identify: 'analysis_period',
+          keyTarget: _periodDropdownKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 12,
+          paddingFocus: 4,
+          enableOverlayTab: true,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.bottom,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Change the view',
+                description:
+                    'Switch between Monthly, Annually, a custom Period, '
+                    'or All time.',
+                hint: 'Tap anywhere to continue',
+                onClose: controller.skip,
+              ),
+            ),
+          ],
+        ),
+        TargetFocus(
+          identify: 'analysis_toggle',
+          keyTarget: _personToggleKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 12,
+          paddingFocus: 4,
+          enableOverlayTab: true,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.top,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Group vs My Share',
+                description:
+                    'Group shows everyone\'s spending combined. My Share '
+                    'narrows it down to just the portion that\'s yours.',
+                hint: 'Tap anywhere to finish',
+                onClose: controller.skip,
+              ),
+            ),
+          ],
+        ),
+      ],
+      hideSkip: true,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      onFinish: () => _finishAnalysisSteps(),
+      onSkip: () {
+        _finishAnalysisSteps();
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  /// This tab's own steps are done, but the tour isn't over yet — hand off
+  /// to GroupDetailPage so it can spotlight the "more options" menu next.
+  void _finishAnalysisSteps() {
+    if (!mounted) return;
+    widget.onTourFinished?.call();
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -60,7 +175,11 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              filter_bar.AnalysisFilterBar(),
+              filter_bar.AnalysisFilterBar(
+                leftSelectorKey: _monthSelectorKey,
+                periodDropdownKey: _periodDropdownKey,
+                personToggleKey: _personToggleKey,
+              ),
               const SizedBox(height: 8),
               Consumer<AnalysisController>(
                 builder: (context, ctrl, _) {

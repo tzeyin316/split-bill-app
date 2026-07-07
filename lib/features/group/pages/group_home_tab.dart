@@ -33,6 +33,11 @@ class GroupHomeTab extends StatefulWidget {
   final String baseCurrency;
   final double bottomPadding;
   final VoidCallback? onDataChanged;
+  // Fires once the demo tour's final step here (the "Mark as Paid" coach
+  // mark) is dismissed by tapping through it. Lets GroupDetailPage close
+  // the sheet and hand the tour off to the Activity tab. Unused outside
+  // the demo group's tour.
+  final VoidCallback? onTutorialFinished;
 
   const GroupHomeTab({
     super.key,
@@ -41,6 +46,7 @@ class GroupHomeTab extends StatefulWidget {
     required this.baseCurrency,
     required this.bottomPadding,
     this.onDataChanged,
+    this.onTutorialFinished,
   });
 
   @override
@@ -183,6 +189,7 @@ class GroupHomeTabState extends State<GroupHomeTab> {
         myMemberId: _controller.myMemberId.value,
         onSettled: _recordPayment,
         showTutorial: showTutorial,
+        onTutorialFinished: widget.onTutorialFinished,
       ),
     );
   }
@@ -704,6 +711,7 @@ class _DebtDetailSheet extends StatefulWidget {
   final String? myMemberId;
   final Future<void> Function(DebtEdge debt, double amount) onSettled;
   final bool showTutorial;
+  final VoidCallback? onTutorialFinished;
 
   const _DebtDetailSheet({
     required this.debt,
@@ -711,6 +719,7 @@ class _DebtDetailSheet extends StatefulWidget {
     required this.myMemberId,
     required this.onSettled,
     this.showTutorial = false,
+    this.onTutorialFinished,
   });
 
   @override
@@ -774,6 +783,13 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
       hideSkip: true,
       colorShadow: Colors.black,
       opacityShadow: 0.8,
+      // Tapping through (rather than skipping) is the tour's "next" —
+      // close this sheet and hand off to GroupDetailPage, which spotlights
+      // the Activity tab in the bottom nav next.
+      onFinish: () {
+        if (mounted) Navigator.of(context).pop();
+        widget.onTutorialFinished?.call();
+      },
       onSkip: () => true,
     ).show(context: context);
   }

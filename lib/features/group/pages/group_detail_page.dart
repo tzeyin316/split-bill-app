@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/confirm_delete_dialog.dart';
 import '../../onboarding/controllers/demo_data_controller.dart';
+import '../../onboarding/widgets/coach_mark_content.dart';
 import '../controllers/group_controller.dart';
 import 'group_activity_tab.dart';
 import 'group_home_tab.dart';
@@ -57,6 +59,17 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
   final _activityKey = GlobalKey<GroupActivityTabState>();
   final _analysisKey = GlobalKey<GroupAnalysisTabState>();
   final _menuKey = GlobalKey();
+
+  // Coach mark target — the Activity item in the floating bottom nav.
+  // Only ever spotlighted as the hand-off step of the demo tour that starts
+  // on GroupHomeTab (see _continueTourToActivity below).
+  final _activityNavKey = GlobalKey();
+
+  // Coach mark target — the Analysis item in the floating bottom nav.
+  // Only ever spotlighted as the hand-off step from GroupActivityTab's own
+  // tour, once its expense-detail explainer step returns (see
+  // _continueTourToAnalysis below).
+  final _analysisNavKey = GlobalKey();
 
   // ── More options popup ─────────────────────────────────────────────────────
 
@@ -233,6 +246,169 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
     if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
+  // ── Coach mark tutorial hand-off (demo group only) ─────────────────────────
+  //
+  // Called by GroupHomeTab (via onTutorialFinished) once its own tour
+  // finishes on the "Mark as Paid" step. Closes the debt sheet, then
+  // spotlights the Activity item in the floating nav — a real tap is
+  // required (same reasoning as GroupHomeTab's own forced steps), which
+  // switches tabs and hands the tour off to GroupActivityTab's own tour.
+  void _continueTourToActivity() {
+    if (widget.groupId != DemoDataController.demoGroupId) return;
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      TutorialCoachMark(
+        targets: [
+          TargetFocus(
+            identify: 'activity_nav',
+            keyTarget: _activityNavKey,
+            shape: ShapeLightFocus.RRect,
+            radius: 16,
+            paddingFocus: 6,
+            enableOverlayTab: false,
+            enableTargetTab: true,
+            contents: [
+              TargetContent(
+                align: ContentAlign.top,
+                builder: (context, controller) => CoachMarkContent(
+                  title: 'Every expense & payment',
+                  description:
+                      'The Activity tab lists everything logged in this '
+                      'group — expenses and payments — newest first.',
+                  hint: 'Tap Activity to continue',
+                  onClose: controller.skip,
+                ),
+              ),
+            ],
+          ),
+        ],
+        hideSkip: true,
+        colorShadow: Colors.black,
+        opacityShadow: 0.8,
+        // The dimmed overlay intercepts the tap before it reaches the real
+        // nav item, so forward it here — this is the exact same tab switch
+        // a real tap would do, then it hands off to the Activity tab's tour.
+        onClickTarget: (target) {
+          if (target.identify != 'activity_nav') return;
+          setState(() => _tabIndex = 1);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _activityKey.currentState?.showCoachMarkTutorial();
+          });
+        },
+        onSkip: () => true,
+      ).show(context: context);
+    });
+  }
+
+  // ── Coach mark tutorial hand-off, part 2 (demo group only) ─────────────────
+  //
+  // Called by GroupActivityTab (via onContinueTourToAnalysis) once its own
+  // tour returns from the expense-detail explainer step. Same pattern as
+  // _continueTourToActivity above — spotlight the Analysis item, require a
+  // real tap, then hand off to GroupAnalysisTab's own tour.
+  void _continueTourToAnalysis() {
+    if (widget.groupId != DemoDataController.demoGroupId) return;
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      TutorialCoachMark(
+        targets: [
+          TargetFocus(
+            identify: 'analysis_nav',
+            keyTarget: _analysisNavKey,
+            shape: ShapeLightFocus.RRect,
+            radius: 16,
+            paddingFocus: 6,
+            enableOverlayTab: false,
+            enableTargetTab: true,
+            contents: [
+              TargetContent(
+                align: ContentAlign.top,
+                builder: (context, controller) => CoachMarkContent(
+                  title: 'See where the money goes',
+                  description:
+                      'The Analysis tab breaks down spending by category, '
+                      'so you can see where the group\'s money is going.',
+                  hint: 'Tap Analysis to continue',
+                  onClose: controller.skip,
+                ),
+              ),
+            ],
+          ),
+        ],
+        hideSkip: true,
+        colorShadow: Colors.black,
+        opacityShadow: 0.8,
+        onClickTarget: (target) {
+          if (target.identify != 'analysis_nav') return;
+          setState(() => _tabIndex = 2);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _analysisKey.currentState?.showCoachMarkTutorial();
+          });
+        },
+        onSkip: () => true,
+      ).show(context: context);
+    });
+  }
+
+  // ── Coach mark tutorial hand-off, part 3 (demo group only) ─────────────────
+  //
+  // Called by GroupAnalysisTab (via onTourFinished) once its own steps are
+  // done. The more-options button lives in the persistent AppBar (visible
+  // on every tab), so no tab switch is needed here — just spotlight it in
+  // place using the same _menuKey the real button already carries, then
+  // pop straight back to Group List once dismissed.
+  void _continueTourToMoreOptions() {
+    if (widget.groupId != DemoDataController.demoGroupId) return;
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      TutorialCoachMark(
+        targets: [
+          TargetFocus(
+            identify: 'more_options',
+            keyTarget: _menuKey,
+            shape: ShapeLightFocus.RRect,
+            radius: 16,
+            paddingFocus: 4,
+            enableOverlayTab: true,
+            enableTargetTab: false,
+            contents: [
+              TargetContent(
+                align: ContentAlign.bottom,
+                builder: (context, controller) => CoachMarkContent(
+                  title: 'More options',
+                  description: 'Tap here any time to edit the group, share the '
+                      'invite code with others, or leave the group.',
+                  hint: 'Tap anywhere to continue',
+                  onClose: controller.skip,
+                ),
+              ),
+            ],
+          ),
+        ],
+        hideSkip: true,
+        colorShadow: Colors.black,
+        opacityShadow: 0.8,
+        onFinish: () => _endWholeTour(),
+        onSkip: () {
+          _endWholeTour();
+          return true;
+        },
+      ).show(context: context);
+    });
+  }
+
+  /// Genuinely the last step of the whole tour — flips DemoDataController
+  /// off immediately and drops straight back to Group List, rather than
+  /// leaving the demo group sitting open.
+  void _endWholeTour() {
+    if (!mounted) return;
+    DemoDataController.instance.end();
+    Navigator.of(context).popUntil((r) => r.isFirst);
+  }
+
   Widget _buildMoreMenuButton() {
     return GestureDetector(
       key: _menuKey,
@@ -297,6 +473,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                       _activityKey.currentState?.reload();
                       _analysisKey.currentState?.reload();
                     },
+                    onTutorialFinished: _continueTourToActivity,
                   ),
                   GroupActivityTab(
                     key: _activityKey,
@@ -313,12 +490,14 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                         setState(() => _activityOverlayLoading = loading);
                       }
                     },
+                    onContinueTourToAnalysis: _continueTourToAnalysis,
                   ),
                   GroupAnalysisTab(
                     key: _analysisKey,
                     groupId: widget.groupId,
                     baseCurrency: widget.baseCurrency,
                     bottomPadding: 96,
+                    onTourFinished: _continueTourToMoreOptions,
                   ),
                 ],
               ),
@@ -336,6 +515,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                   tabs: _tabs,
                   icons: _icons,
                   onTap: (i) => setState(() => _tabIndex = i),
+                  itemKeys: {1: _activityNavKey, 2: _analysisNavKey},
                 ),
               ),
             ),
@@ -392,12 +572,16 @@ class _FloatingNav extends StatelessWidget {
   final List<String> tabs;
   final List<IconData> icons;
   final ValueChanged<int> onTap;
+  // Optional per-index keys so a coach mark can spotlight a specific nav
+  // item (e.g. the Activity tab) without needing keys for every item.
+  final Map<int, GlobalKey>? itemKeys;
 
   const _FloatingNav({
     required this.currentIndex,
     required this.tabs,
     required this.icons,
     required this.onTap,
+    this.itemKeys,
   });
 
   @override
@@ -418,7 +602,7 @@ class _FloatingNav extends StatelessWidget {
       child: Row(
         children: List.generate(tabs.length, (i) {
           final selected = i == currentIndex;
-          return Expanded(
+          final item = Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => onTap(i),
@@ -453,6 +637,8 @@ class _FloatingNav extends StatelessWidget {
               ),
             ),
           );
+          final key = itemKeys?[i];
+          return key == null ? item : KeyedSubtree(key: key, child: item);
         }),
       ),
     );
