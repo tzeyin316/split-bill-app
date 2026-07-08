@@ -472,8 +472,7 @@ class _AddPaymentPageState extends State<AddPaymentPage> {
               builder: (context, controller) => CoachMarkContent(
                 title: 'Amount & Currency',
                 description:
-                    """Enter the amount and currency. If it differs from the group currency, 
-                    enter the exchange rate manually or tap the refresh icon to fetch it automatically.""",
+                    """Enter the amount and currency. If it differs from the group currency, enter the exchange rate manually or tap the refresh icon to fetch it automatically.""",
                 hint: 'Tap anywhere to continue',
               ),
             ),

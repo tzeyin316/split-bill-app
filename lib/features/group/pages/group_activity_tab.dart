@@ -152,7 +152,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           enableTargetTab: true,
           contents: [
             TargetContent(
-              align: ContentAlign.top,
+              align: ContentAlign.left,
               builder: (context, controller) => CoachMarkContent(
                 title: '',
                 description: 'Record a new expense or payment from here.',

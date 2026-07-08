@@ -62,8 +62,7 @@ class ProfilePageState extends State<ProfilePage> {
               builder: (context, controller) => const CoachMarkContent(
                 title: "You're all set!",
                 description:
-                    """That's the end of the tutorial. Everything shown was sample data. 
-                    You're ready to explore the app and add your own records.""",
+                    """That's the end of the tutorial !\n\nEverything shown was sample data. You're ready to explore the app and add your own records.""",
                 hint: 'Tap anywhere to finish',
               ),
             ),

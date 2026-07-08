@@ -816,9 +816,9 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
             TargetContent(
               align: ContentAlign.top,
               builder: (context, controller) => CoachMarkContent(
-                title: "",
+                title: "Settlement summary",
                 description:
-                    'See who should pay, who should receive, and how much.',
+                    'It shows who should pay, who should receive, and the amount involved.',
                 hint: 'Tap anywhere to continue',
               ),
             ),

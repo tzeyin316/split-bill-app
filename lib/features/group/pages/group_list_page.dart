@@ -174,7 +174,7 @@ class GroupListPageState extends State<GroupListPage> {
               builder: (context, controller) => const Padding(
                 padding: EdgeInsets.only(top: 28),
                 child: CoachMarkContent(
-                  title: '',
+                  title: 'Replay the tutorial',
                   description: 'Tap this bulb anytime to replay the tutorial.',
                   hint: 'Tap anywhere to continue',
                 ),
@@ -214,7 +214,7 @@ class GroupListPageState extends State<GroupListPage> {
           enableTargetTab: true,
           contents: [
             TargetContent(
-              align: ContentAlign.top,
+              align: ContentAlign.left,
               builder: (context, controller) => CoachMarkContent(
                 title: '',
                 description: 'Tap here to create or join a group.',
@@ -311,8 +311,7 @@ class GroupListPageState extends State<GroupListPage> {
               builder: (context, controller) => CoachMarkContent(
                 title: 'This is a sample group',
                 description:
-                    """Take a look inside to explore expenses, activity, analysis, and tax tracking.\n
-                    This sample group will be removed after the tutorial.""",
+                    """Take a look inside to explore expenses, activity, analysis, and tax tracking. This sample group will be removed after the tutorial.""",
                 hint: 'Tap the group to continue',
               ),
             ),

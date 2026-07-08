@@ -842,8 +842,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
           key: _basicInfoKey,
           title: 'The basics',
           description:
-              """Enter what the expense was, when it happened, and the currency used.\n
-              Using a foreign currency? Tap the refresh icon to fetch the latest exchange rate.""",
+              """Enter what the expense was, when it happened, and the currency used.\n\nUsing a foreign currency? Tap the refresh icon to fetch the latest exchange rate.""",
         ),
       ],
       hideSkip: false,

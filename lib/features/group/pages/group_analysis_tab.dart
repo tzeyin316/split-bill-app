@@ -160,7 +160,7 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
               // clearance from the top of the page.
               padding: const EdgeInsets.fromLTRB(20, 80, 8, 0),
               builder: (context, controller) => CoachMarkContent(
-                title: '',
+                title: 'Spending by category',
                 description:
                     'View spending across categories with the exact amounts listed below.',
                 hint: 'Tap anywhere to continue',

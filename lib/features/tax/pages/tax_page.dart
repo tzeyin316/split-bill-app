@@ -87,8 +87,7 @@ class TaxPageState extends State<TaxPage> {
               builder: (context, controller) => const CoachMarkContent(
                 title: '',
                 description:
-                    """Each card shows a tax relief category, how much you've claimed, 
-                    and the remaining amount available for the year.""",
+                    """Each card shows a tax relief category, how much you've claimed, and the remaining amount available for the year.""",
                 hint: 'Tap the card to expand it',
               ),
             ),
@@ -140,8 +139,7 @@ class TaxPageState extends State<TaxPage> {
               builder: (context, controller) => const CoachMarkContent(
                 title: '',
                 description:
-                    """Each row shows an expense claimed under this relief category.\n
-                    Tap the receipt icon to view the image; an X means no receipt was attached.""",
+                    """Each row shows an expense claimed under this relief category.\n\nTap the receipt icon to view the image; an X means no receipt was attached.""",
                 hint: 'Tap anywhere to continue',
               ),
             ),
