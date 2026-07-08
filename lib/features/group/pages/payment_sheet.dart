@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/currency_api.dart';
+import '../../onboarding/controllers/demo_data_controller.dart';
+import '../../onboarding/widgets/coach_mark_content.dart';
 import '../controllers/group_controller.dart';
 import '../controllers/payment_controller.dart';
 import '../widgets/payment_form_widgets.dart';
@@ -14,12 +18,22 @@ class AddPaymentPage extends StatefulWidget {
   /// When non-null the form opens in edit mode, pre-filled with seed values.
   final PaymentEditSeed? editSeed;
 
+  /// Demo-tour mode — walks through the form section by section instead of
+  /// accepting real input. See _AddPaymentPageState's tour methods below.
+  /// Only ever used against the demo group.
+  final bool tourMode;
+  final VoidCallback? onTourFinished;
+  final VoidCallback? onTourSkip;
+
   const AddPaymentPage({
     super.key,
     required this.groupId,
     required this.baseCurrency,
     required this.onSaved,
     this.editSeed,
+    this.tourMode = false,
+    this.onTourFinished,
+    this.onTourSkip,
   });
 
   @override
@@ -52,6 +66,12 @@ class _AddPaymentPageState extends State<AddPaymentPage> {
   List<Map<String, dynamic>> _members = [];
   bool _loadingMembers = true;
 
+  // Coach-mark targets — only used in tour mode, one per section so each
+  // can be spotlighted as a whole block. See _showTourCoachMarks below.
+  final _basicInfoKey = GlobalKey();
+  final _fromToKey = GlobalKey();
+  final _amountCurrencyKey = GlobalKey();
+
   bool get _sameCurrency =>
       _selectedCurrency == null || _selectedCurrency == widget.baseCurrency;
 
@@ -70,6 +90,33 @@ class _AddPaymentPageState extends State<AddPaymentPage> {
   @override
   void initState() {
     super.initState();
+
+    if (widget.tourMode) {
+      // Only the currency is seeded — USD, deliberately different from the
+      // demo group's base currency (MYR) — so the Exchange Rate block is
+      // visible to spotlight in step 3. Everything else (from/to, amount,
+      // date, description) is left at its normal empty/placeholder state;
+      // nothing is fillable anyway once IgnorePointer goes on in build().
+      _selectedCurrency = 'USD';
+      _members = DemoDataController.instance
+          .demoMembers(Supabase.instance.client.auth.currentUser?.id ?? '');
+      _loadingMembers = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        // Same 300ms settle rule AddExpensePage's own tour uses (see its
+        // initState) — measuring GlobalKey positions before the push
+        // transition finishes catches a target that isn't mounted yet.
+        // Without this, _showBasicInfoCoachMark below would throw "It was
+        // not possible to obtain target position (payment_basic_info)".
+        await Future.delayed(const Duration(milliseconds: 300));
+        if (!mounted) return;
+        _showTourCoachMarks();
+      });
+      _amountCtrl.addListener(() => setState(() {}));
+      _rateCtrl.addListener(() => setState(() {}));
+      return;
+    }
+
     final seed = widget.editSeed;
     if (seed != null) {
       _selectedCurrency = seed.currency;
@@ -297,9 +344,169 @@ class _AddPaymentPageState extends State<AddPaymentPage> {
     }
   }
 
+  // ── Tour mode: walk through the form section by section ──────────────────
+  // Values are seeded above (currency only) purely so the Exchange Rate
+  // block is visible for step 3. Nothing here is user-editable — see the
+  // IgnorePointer wrap in build() — so no field, dropdown, or button ever
+  // fires a real callback while the tour is active.
+
+  void _showTourCoachMarks() {
+    if (!mounted) return;
+    _showBasicInfoCoachMark();
+  }
+
+  /// Scrolls the target into view and gives the scroll animation time to
+  /// settle before the spotlight measures its position — same 300ms rule
+  /// used by every other bottom-sheet/scrollable coach mark in this app.
+  Future<void> _scrollToKey(GlobalKey key) async {
+    final ctx = key.currentContext;
+    if (ctx == null) return;
+    await Scrollable.ensureVisible(
+      ctx,
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeInOut,
+    );
+    await Future.delayed(const Duration(milliseconds: 300));
+  }
+
+  void _showBasicInfoCoachMark() async {
+    await _scrollToKey(_basicInfoKey);
+    if (!mounted) return;
+
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'payment_basic_info',
+          keyTarget: _basicInfoKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 14,
+          paddingFocus: 4,
+          enableOverlayTab: true,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.bottom,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Basic Information',
+                description: 'Start with when the payment happened, plus an '
+                    'optional note about what it was for.',
+                hint: 'Tap anywhere to continue',
+              ),
+            ),
+          ],
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
+      onFinish: () => _showFromToCoachMark(),
+      onSkip: () {
+        widget.onTourSkip?.call();
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  void _showFromToCoachMark() async {
+    await _scrollToKey(_fromToKey);
+    if (!mounted) return;
+
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'payment_from_to',
+          keyTarget: _fromToKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 14,
+          paddingFocus: 4,
+          enableOverlayTab: true,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.bottom,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'From → To',
+                description: 'Select who paid and who received the payment.',
+                hint: 'Tap anywhere to continue',
+              ),
+            ),
+          ],
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
+      onFinish: () => _showAmountCurrencyCoachMark(),
+      onSkip: () {
+        widget.onTourSkip?.call();
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  void _showAmountCurrencyCoachMark() async {
+    await _scrollToKey(_amountCurrencyKey);
+    if (!mounted) return;
+
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'payment_amount_currency',
+          keyTarget: _amountCurrencyKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 14,
+          paddingFocus: 4,
+          enableOverlayTab: true,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.top,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Amount, Currency & Exchange Rate',
+                description:
+                    'Enter the amount and pick a currency — shown here as '
+                    'USD as an example. Whenever the currency differs from '
+                    'the group\'s base currency, an Exchange Rate field '
+                    'appears: type a rate by hand, or tap the button to '
+                    'fetch the current rate automatically.',
+                hint: 'Tap anywhere to finish',
+              ),
+            ),
+          ],
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
+      onFinish: () {
+        // Closes this tour copy of the page — lands back on whatever
+        // pushed it (the Activity tab) — then hands control to whatever
+        // step comes next in the tour.
+        if (mounted) Navigator.pop(context);
+        widget.onTourFinished?.call();
+      },
+      onSkip: () {
+        widget.onTourSkip?.call();
+        return true;
+      },
+    ).show(context: context);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return PaymentFormTemplate(
+    final form = PaymentFormTemplate(
       title: widget.editSeed != null ? 'Edit Payment' : 'Record Payment',
       saveLabel: widget.editSeed != null ? 'Update Payment' : 'Save Payment',
       members: _members,
@@ -324,6 +531,9 @@ class _AddPaymentPageState extends State<AddPaymentPage> {
       rateApiError: _rateApiError,
       dateError: _dateError,
       saveError: _saveError,
+      basicInfoKey: widget.tourMode ? _basicInfoKey : null,
+      fromToKey: widget.tourMode ? _fromToKey : null,
+      amountCurrencyKey: widget.tourMode ? _amountCurrencyKey : null,
       onPickDate: _pickDate,
       onFetchRate: _fetchRate,
       onSave: _save,
@@ -344,5 +554,11 @@ class _AddPaymentPageState extends State<AddPaymentPage> {
         _rateApiError = null;
       }),
     );
+
+    // Tour mode: freeze all interaction. The coach mark overlay renders in
+    // Flutter's Overlay, above this subtree, so step advancement still
+    // works — nothing beneath it (dropdowns, text fields, date picker,
+    // Fetch Rate, Save) is ever reachable by a real tap.
+    return widget.tourMode ? IgnorePointer(child: form) : form;
   }
 }

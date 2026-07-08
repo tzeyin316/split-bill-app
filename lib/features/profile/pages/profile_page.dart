@@ -1,20 +1,99 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/confirm_delete_dialog.dart';
+import '../../onboarding/controllers/coach_mark_controller.dart';
+import '../../onboarding/controllers/demo_data_controller.dart';
+import '../../onboarding/controllers/home_shell_controller.dart';
+import '../../onboarding/widgets/coach_mark_content.dart';
 import '../controllers/profile_controller.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({super.key});
 
+  // Public so HomePageState can hold a GlobalKey<ProfilePageState> and call
+  // showCoachMarkTutorial() once the tour switches to this tab.
   @override
-  State<ProfilePage> createState() => _ProfilePageState();
+  State<ProfilePage> createState() => ProfilePageState();
 }
 
-class _ProfilePageState extends State<ProfilePage> {
+class ProfilePageState extends State<ProfilePage> {
   final _controller = ProfileController.instance;
+
+  // Invisible, zero-size, centered on screen — same trick GroupListPage's
+  // intro step uses. There's nothing to spotlight for an ending message,
+  // so this anchors it to the middle of the screen with a full black
+  // overlay instead of highlighting a real widget.
+  final _endAnchorKey = GlobalKey();
+
+  // ── Onboarding tour (demo group only) ────────────────────────────────────
+  //
+  // Called externally by HomePageState.continueTourToProfile() once the
+  // Tax Relief tour hands off here. This is the genuine last leg of the
+  // whole tour — rather than spotlighting anything on this page, it shows
+  // one full-screen "the tutorial ends here" message; tapping anywhere
+  // ends the tour and drops back to Group List.
+  void showCoachMarkTutorial() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showEndCoachMark());
+  }
+
+  void _showEndCoachMark() {
+    if (!mounted) return;
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'tour_end',
+          keyTarget: _endAnchorKey,
+          shape: ShapeLightFocus.Circle,
+          // Zero-size anchor + zero padding — no visible cutout, so the
+          // dim covers the whole screen with nothing highlighted, same as
+          // GroupListPage's intro step.
+          radius: 0,
+          paddingFocus: 0,
+          enableOverlayTab: true,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.bottom,
+              builder: (context, controller) => const CoachMarkContent(
+                title: 'That\'s the tour!',
+                description:
+                    'The tutorial ends here — everything you saw was '
+                    'sample data. You\'re free to explore on your own now.',
+                hint: 'Tap anywhere to finish',
+              ),
+            ),
+          ],
+        ),
+      ],
+      // Nothing left to skip past — tapping anywhere already ends the
+      // tour, so a separate Skip button would just be a second control
+      // doing the same thing.
+      hideSkip: true,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      onFinish: () => _endTutorial(),
+      onSkip: () {
+        _endTutorial();
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  /// Genuinely the last step of the whole tour — flips DemoDataController
+  /// off and switches back to the Groups tab, so the demo group visibly
+  /// disappears right where it first appeared.
+  void _endTutorial() {
+    DemoDataController.instance.end();
+    CoachMarkController.instance.markSeen(CoachMarkController.profile);
+    HomeShellController.instance.homeKey.currentState?.backToGroupsTab();
+  }
 
   // Scoped to this page only. If ProfilePage sits inside a bottom-nav shell
   // (branches kept alive off-screen rather than disposed), a plain
@@ -322,28 +401,31 @@ class _ProfilePageState extends State<ProfilePage> {
         // SnackBars, not to repaint the background — the parent shell (or
         // whatever hosts this page) still provides the real background.
         backgroundColor: Colors.transparent,
-        body: AnimatedBuilder(
-          animation: Listenable.merge([
-            _controller.loading,
-            _controller.username,
-            _controller.email,
-            _controller.signingOut,
-            _controller.deletingAccount,
-          ]),
-          builder: (context, _) {
-            final username = _controller.username.value;
-            final email = _controller.email.value;
+        body: Stack(
+          children: [
+            AnimatedBuilder(
+              animation: Listenable.merge([
+                _controller.loading,
+                _controller.username,
+                _controller.email,
+                _controller.signingOut,
+                _controller.deletingAccount,
+              ]),
+              builder: (context, _) {
+                final username = _controller.username.value;
+                final email = _controller.email.value;
 
-            return _controller.loading.value
-                ? const Center(
-                    child: CircularProgressIndicator(color: AppColors.primary))
-                : CustomScrollView(
-                    slivers: [
-                      SliverToBoxAdapter(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // ── Header bar ────────────────────────────────────────
+                return _controller.loading.value
+                    ? const Center(
+                        child: CircularProgressIndicator(
+                            color: AppColors.primary))
+                    : CustomScrollView(
+                        slivers: [
+                          SliverToBoxAdapter(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // ── Header bar ────────────────────────────────────────
                             Container(
                               color: AppColors.background,
                               width: double.infinity,
@@ -450,7 +532,17 @@ class _ProfilePageState extends State<ProfilePage> {
                       ),
                     ],
                   );
-          },
+              },
+            ),
+            // Invisible anchor for the tour's ending step — see
+            // _showEndCoachMark() above. Same zero-size, centered trick
+            // GroupListPage's intro step uses.
+            Center(
+              child: IgnorePointer(
+                child: SizedBox(key: _endAnchorKey, width: 0, height: 0),
+              ),
+            ),
+          ],
         ),
       ),
     );

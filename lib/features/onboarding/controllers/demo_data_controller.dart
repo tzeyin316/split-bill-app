@@ -1,3 +1,5 @@
+import '../../../models/tax_relief_model.dart';
+
 /// Holds the single in-memory demo group shown while the tutorial is
 /// running. Deliberately NOT persisted anywhere — no SQLite row, no
 /// Supabase write, no sync exposure. [demoGroup] uses the same
@@ -194,6 +196,95 @@ class DemoDataController {
         'Healthcare': 150.0,
         'Transport': 22.5,
       };
+
+  // ── Tax Relief demo data ────────────────────────────────────────────────
+  //
+  // Built directly as TaxGroupSummary/TaxExpenseRow rather than raw
+  // income_tax_category codes run through TaxController's real cap-lookup
+  // pipeline (kTaxReliefCaps / mainCategoryCodesFor in expense_utils.dart) —
+  // that keeps this demo data fully self-contained and safe from drifting
+  // out of sync with the real relief-cap definitions. TaxController.loadDemo()
+  // uses this list as-is instead of querying the repository.
+
+  /// Id of the one demo expense with a receipt — TaxController special-cases
+  /// this id to load a bundled placeholder image instead of hitting
+  /// Supabase Storage, since there's no real signed URL for demo data. The
+  /// tour never actually opens the image (see TaxPageState's tour — the
+  /// receipt-view step was dropped), so a bundled asset isn't required;
+  /// this id only matters for the receipt *icon* rendering as present.
+  static const demoTaxReceiptId = 'demo-tax-lifestyle';
+
+  /// capGroup of the category the tour expands and spotlights (Lifestyle —
+  /// the one with both a receipt-icon row and a "no receipt" row). Groups
+  /// are sorted by relief-category number for display (see
+  /// TaxController._sortByLabelNumber), so this card isn't reliably index 0
+  /// — TaxPageState looks it up by this id instead of assuming a position.
+  static const demoTourCapGroup = '9';
+
+  /// Three relief categories, well under their caps. The first (Lifestyle)
+  /// deliberately carries two expenses — one with a receipt, one without —
+  /// so expanding that one card during the tour shows both the receipt
+  /// icon and the "no receipt" X side by side, without needing a second
+  /// category to make the contrast. The other two categories are there to
+  /// make clear the first isn't a one-off.
+  List<TaxGroupSummary> get demoTaxGroups {
+    final now = DateTime.now();
+    return [
+      TaxGroupSummary(
+        capGroup: '9',
+        label: 'Lifestyle - Books / Tech / Internet',
+        claimable: 345.0,
+        limit: 2500.0,
+        expenses: [
+          TaxExpenseRow(
+            expenseId: demoTaxReceiptId,
+            incomeTaxCategory: '9',
+            date: now.subtract(const Duration(days: 6)),
+            description: 'New laptop for freelance work',
+            myrAmount: 300.0,
+            receiptPath: 'demo/receipt.jpg',
+          ),
+          TaxExpenseRow(
+            expenseId: 'demo-tax-lifestyle-2',
+            incomeTaxCategory: '9',
+            date: now.subtract(const Duration(days: 20)),
+            description: 'Monthly broadband subscription',
+            myrAmount: 45.0,
+          ),
+        ],
+      ),
+      TaxGroupSummary(
+        capGroup: '5',
+        label: 'Education Fees (Self)',
+        claimable: 1200.0,
+        limit: 7000.0,
+        expenses: [
+          TaxExpenseRow(
+            expenseId: 'demo-tax-education',
+            incomeTaxCategory: '5',
+            date: now.subtract(const Duration(days: 10)),
+            description: 'Online certification course',
+            myrAmount: 1200.0,
+          ),
+        ],
+      ),
+      TaxGroupSummary(
+        capGroup: '19',
+        label: 'Education & Medical Insurance',
+        claimable: 800.0,
+        limit: 3000.0,
+        expenses: [
+          TaxExpenseRow(
+            expenseId: 'demo-tax-insurance',
+            incomeTaxCategory: '19',
+            date: now.subtract(const Duration(days: 14)),
+            description: 'Medical insurance premium',
+            myrAmount: 800.0,
+          ),
+        ],
+      ),
+    ];
+  }
 
   /// Same shape as ExpenseRepository.getExpenseDetail — expense, items,
   /// taxes, splits, receipt, item_assignments — for the one expense whose

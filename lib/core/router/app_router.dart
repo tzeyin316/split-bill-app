@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../constants/app_constants.dart';
 import '../../features/auth/pages/auth_page.dart';
 import '../../features/home/pages/home_page.dart';
+import '../../features/onboarding/controllers/home_shell_controller.dart';
 import '../../data/local/session_manager.dart';
 import '../../data/services/sync_service.dart';
 
@@ -24,7 +25,7 @@ class AppRouter {
       ),
       GoRoute(
         path: AppConstants.routeHome,
-        builder: (_, __) => const HomePage(),
+        builder: (_, __) => HomePage(key: HomeShellController.instance.homeKey),
       ),
     ],
   );

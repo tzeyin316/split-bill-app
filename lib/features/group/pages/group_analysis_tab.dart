@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../onboarding/controllers/coach_mark_controller.dart';
 import '../../onboarding/controllers/demo_data_controller.dart';
 import '../../onboarding/widgets/coach_mark_content.dart';
 import '../controllers/analysis_controller.dart';
@@ -64,6 +65,15 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
   /// (expense added, edited, deleted, or user switches to this tab).
   void reload() => _ctrl.init(widget.groupId);
 
+  /// "Skip Tutorial" from any step here ends the whole tour and drops
+  /// straight back to Group List — not just this one step.
+  void _endTourEarly() {
+    if (!mounted) return;
+    DemoDataController.instance.end();
+    CoachMarkController.instance.markSeen(CoachMarkController.groupList);
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
   // ── Coach mark tutorial (demo group only) ─────────────────────────────────
   void showCoachMarkTutorial() {
     if (widget.groupId != DemoDataController.demoGroupId) return;
@@ -115,7 +125,7 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
       pulseEnable: false,
       onFinish: () => _showBreakdownCoachMark(),
       onSkip: () {
-        _finishAnalysisSteps();
+        _endTourEarly();
         return true;
       },
     ).show(context: context);
@@ -144,12 +154,12 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
           enableTargetTab: true,
           contents: [
             TargetContent(
-              align: ContentAlign.bottom,
+              align: ContentAlign.top,
               // Shrunk both insets facing away from the target (top) and
               // facing it (bottom) — keeps the box more compact overall so
               // it sits lower/closer to the chart while still leaving some
               // clearance from the top of the page.
-              padding: const EdgeInsets.fromLTRB(8, 8, 20, 0),
+              padding: const EdgeInsets.fromLTRB(20, 80, 8, 0),
               builder: (context, controller) => CoachMarkContent(
                 title: 'Spending by category',
                 description: 'The chart splits total spending into categories, '
@@ -171,7 +181,7 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
       pulseEnable: false,
       onFinish: () => _finishAnalysisSteps(),
       onSkip: () {
-        _finishAnalysisSteps();
+        _endTourEarly();
         return true;
       },
     ).show(context: context);

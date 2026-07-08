@@ -21,10 +21,21 @@ class TaxCategoryCard extends StatefulWidget {
     super.key,
     required this.group,
     required this.imagesLoading,
+    this.receiptIconKey,
+    this.forceExpanded = false,
   });
 
   final TaxGroupSummary group;
   final ValueNotifier<bool> imagesLoading;
+
+  /// Set only by the onboarding tour, on the one card it spotlights, so a
+  /// coach mark step can target a receipt icon inside without needing to
+  /// know which sub-category or row it ends up in.
+  final GlobalKey? receiptIconKey;
+
+  /// Set only by the onboarding tour to expand this card for real (as if
+  /// tapped) once its intro step finishes.
+  final bool forceExpanded;
 
   @override
   State<TaxCategoryCard> createState() => _TaxCategoryCardState();
@@ -46,6 +57,16 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
     _chevronTurn = Tween(begin: 0.0, end: 0.5).animate(
       CurvedAnimation(parent: _chevronCtrl, curve: Curves.easeInOut),
     );
+  }
+
+  @override
+  void didUpdateWidget(covariant TaxCategoryCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Onboarding tour driving this card open for real, same as a tap.
+    if (widget.forceExpanded && !_expanded) {
+      setState(() => _expanded = true);
+      _chevronCtrl.forward();
+    }
   }
 
   @override
@@ -454,7 +475,7 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
           }
 
           // Cached or done — tappable image icon
-          return GestureDetector(
+          final icon = GestureDetector(
             onTap: () => TaxReceiptViewer.show(context, e),
             child: Container(
               padding: const EdgeInsets.all(5),
@@ -465,6 +486,10 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
               child: Icon(Icons.image_outlined, size: 16, color: _kPillColor),
             ),
           );
+          // Only ever non-null on the one card + row the tour spotlights.
+          return widget.receiptIconKey != null
+              ? KeyedSubtree(key: widget.receiptIconKey, child: icon)
+              : icon;
         },
       );
     }

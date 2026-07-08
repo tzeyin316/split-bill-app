@@ -16,22 +16,33 @@ import 'join_group_page.dart';
 class GroupListPage extends StatefulWidget {
   const GroupListPage({super.key});
 
+  // Public so HomePageState can hold a GlobalKey<GroupListPageState> and
+  // call endTutorial() directly — needed when the Tax Relief nav coach
+  // mark's Skip is tapped, since this page sits underneath HomePage's
+  // Groups tab at that point with no route to pop back through.
   @override
-  State<GroupListPage> createState() => _GroupListPageState();
+  State<GroupListPage> createState() => GroupListPageState();
 }
 
-class _GroupListPageState extends State<GroupListPage> {
+class GroupListPageState extends State<GroupListPage> {
   List<Map<String, dynamic>> _groups = [];
   bool _loading = true;
 
   // Coach mark targets — see _showCoachMarkTutorial() / _showDemoCardCoachMark().
-  final _headerKey = GlobalKey();
   final _fabKey = GlobalKey();
   final _demoCardKey = GlobalKey();
+  final _bulbKey = GlobalKey();
   // Invisible, zero-size, centered on screen — the intro step has nothing
   // to actually spotlight (it's pure welcome text), so this anchors it to
   // the middle of the screen instead of highlighting a real widget.
   final _introAnchorKey = GlobalKey();
+
+  // True for the whole intro→bulb→FAB sequence. The coach mark's cutout
+  // exposes the real bulb button underneath its own spotlight step, so a
+  // tap there still reaches the real onPressed regardless of
+  // enableTargetTab — this guard is what actually stops
+  // _showCoachMarkTutorial() from re-firing and restarting itself mid-tour.
+  bool _introTourShowing = false;
 
   @override
   void initState() {
@@ -71,83 +82,174 @@ class _GroupListPageState extends State<GroupListPage> {
     _showCoachMarkTutorial();
   }
 
-  /// Builds and shows steps 1-2 (intro + FAB) unconditionally — used both
-  /// by the first-time auto-check above and by the manual "bulb" button,
-  /// so tapping the bulb always replays the whole tour regardless of
-  /// hasSeen.
+  /// Builds and shows steps 1-3 (intro + bulb + FAB) unconditionally — used
+  /// both by the first-time auto-check above and by the manual "bulb"
+  /// button, so tapping the bulb always replays the whole tour regardless
+  /// of hasSeen.
   void _showCoachMarkTutorial() {
+    if (_introTourShowing) return;
+    _introTourShowing = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      TutorialCoachMark(
-        targets: [
-          TargetFocus(
-            identify: 'intro',
-            keyTarget: _introAnchorKey,
-            shape: ShapeLightFocus.Circle,
-            // Zero-size anchor + zero padding — no visible cutout, so the
-            // dim covers the whole screen with nothing highlighted.
-            radius: 0,
-            paddingFocus: 0,
-            enableOverlayTab: true,
-            enableTargetTab: true,
-            contents: [
-              TargetContent(
-                align: ContentAlign.bottom,
-                builder: (context, controller) => CoachMarkContent(
-                  title: 'Welcome to KongsiLah!',
+      _showIntroCoachMark();
+    });
+  }
+
+  void _showIntroCoachMark() {
+    if (!mounted) return;
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'intro',
+          keyTarget: _introAnchorKey,
+          shape: ShapeLightFocus.Circle,
+          // Zero-size anchor + zero padding — no visible cutout, so the
+          // dim covers the whole screen with nothing highlighted.
+          radius: 0,
+          paddingFocus: 0,
+          enableOverlayTab: true,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.bottom,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Welcome to KongsiLah!',
+                description:
+                    'This is a quick tutorial. Everything you see while '
+                    'it runs — including the group you\'ll see shortly — '
+                    'is sample data, not your real groups.',
+                hint: 'Tap anywhere to continue',
+              ),
+            ),
+          ],
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      onFinish: () => _showBulbCoachMark(),
+      onSkip: () {
+        _endTutorialEarly();
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  void _showBulbCoachMark() {
+    if (!mounted) return;
+    // The package's default alignSkip: Alignment.topRight sits in the same
+    // corner as the bulb's real tap target (48x48 IconButton hit area), so
+    // a tap meant for the bulb was actually landing on Skip and closing the
+    // tour. Push Skip below the bulb's real on-screen position instead of
+    // hardcoding a guessed offset — derived from the bulb's own RenderBox
+    // so it stays correct if the header layout ever changes.
+    final bulbBox = _bulbKey.currentContext?.findRenderObject() as RenderBox?;
+    final screenHeight = MediaQuery.of(context).size.height;
+    final bulbBottom = bulbBox != null
+        ? bulbBox.localToGlobal(Offset.zero).dy + bulbBox.size.height
+        : MediaQuery.of(context).padding.top + 80;
+    // Alignment.y spans [-1, 1] over the full screen height — convert the
+    // bulb's bottom edge (plus a small gap) into that space.
+    final skipY = ((bulbBottom + 12) / screenHeight) * 2 - 1;
+
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'bulb_icon',
+          keyTarget: _bulbKey,
+          shape: ShapeLightFocus.Circle,
+          radius: 20,
+          enableOverlayTab: true,
+          // Unlike other steps, the bulb's real onPressed is the actual
+          // replay function — tapping through here would restart the
+          // tour mid-tour. Tap-anywhere-else still advances normally.
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.bottom,
+              // Extra top padding on top of the package's default gap —
+              // now that Skip also sits just below the bulb, this keeps
+              // the explanation box from crowding it.
+              builder: (context, controller) => const Padding(
+                padding: EdgeInsets.only(top: 28),
+                child: CoachMarkContent(
+                  title: 'Lost? Come back here',
                   description:
-                      'This is a quick tutorial. Everything you see while '
-                      'it runs — including the group you\'ll see shortly — '
-                      'is sample data, not your real groups.',
+                      'Tap this bulb any time to replay this tutorial from '
+                      'the start.',
                   hint: 'Tap anywhere to continue',
                 ),
               ),
-            ],
-          ),
-          TargetFocus(
-            identify: 'add_group_fab',
-            keyTarget: _fabKey,
-            shape: ShapeLightFocus.RRect,
-            radius: 14,
-            // Only tapping the button itself advances — not tapping
-            // elsewhere on the dimmed overlay. This one has to be the
-            // real action.
-            enableOverlayTab: false,
-            enableTargetTab: true,
-            contents: [
-              TargetContent(
-                align: ContentAlign.top,
-                builder: (context, controller) => CoachMarkContent(
-                  title: 'Create or join a group',
-                  description:
-                      'Tap the button below to start a new group, or join '
-                      'one using a code shared by a friend.',
-                  hint: 'Tap the button to continue',
-                ),
+            ),
+          ],
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment(1.0, skipY.clamp(-1.0, 1.0)),
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
+      onFinish: () => _showFabCoachMark(),
+      onSkip: () {
+        _endTutorialEarly();
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  void _showFabCoachMark() {
+    if (!mounted) return;
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'add_group_fab',
+          keyTarget: _fabKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 14,
+          // Only tapping the button itself advances — not tapping
+          // elsewhere on the dimmed overlay. This one has to be the
+          // real action.
+          enableOverlayTab: false,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.top,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Create or join a group',
+                description:
+                    'Tap the button below to start a new group, or join '
+                    'one using a code shared by a friend.',
+                hint: 'Tap the button to continue',
               ),
-            ],
-          ),
-        ],
-        hideSkip: false,
-        alignSkip: Alignment.topRight,
-        colorShadow: Colors.black,
-        opacityShadow: 0.8,
-        focusAnimationDuration: const Duration(milliseconds: 700),
-        unFocusAnimationDuration: const Duration(milliseconds: 700),
-        // Tapping the spotlighted FAB doesn't reach the real InkWell
-        // underneath (the overlay intercepts it), so open the actual sheet
-        // here — "like usual" — and continue the tour inside it.
-        onClickTarget: (target) {
-          if (target.identify == 'add_group_fab') {
-            _showAddGroupSheet(showTutorial: true);
-          }
-        },
-        onSkip: () {
-          _endTutorialEarly();
-          return true;
-        },
-      ).show(context: context);
-    });
+            ),
+          ],
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      // Tapping the spotlighted FAB doesn't reach the real InkWell
+      // underneath (the overlay intercepts it), so open the actual sheet
+      // here — "like usual" — and continue the tour inside it.
+      onClickTarget: (target) {
+        if (target.identify == 'add_group_fab') {
+          _introTourShowing = false;
+          _showAddGroupSheet(showTutorial: true);
+        }
+      },
+      onSkip: () {
+        _endTutorialEarly();
+        return true;
+      },
+    ).show(context: context);
   }
 
   void _showAddGroupSheet({bool showTutorial = false}) {
@@ -244,10 +346,21 @@ class _GroupListPageState extends State<GroupListPage> {
   /// whole tour, drops the demo group, and marks it seen so it won't
   /// auto-open again.
   void _endTutorialEarly() {
+    _introTourShowing = false;
     DemoDataController.instance.end();
     CoachMarkController.instance.markSeen(CoachMarkController.groupList);
-    if (mounted) setState(() {});
+    if (mounted) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      setState(() {});
+    }
   }
+
+  /// Public hook for HomePageState's own Tax Relief nav coach mark — its
+  /// Skip needs to end the tour and hide the demo group from here directly,
+  /// since at that point the tour has already popped back to this page and
+  /// there's no further route to unwind. Same teardown as every other Skip
+  /// Tutorial tap in this file.
+  void endTutorial() => _endTutorialEarly();
 
   void _openGroup(Map<String, dynamic> group) {
     Navigator.push(
@@ -276,13 +389,11 @@ class _GroupListPageState extends State<GroupListPage> {
             children: [
               ValueListenableBuilder<String?>(
                 valueListenable: ProfileController.instance.username,
-                builder: (_, username, __) => Container(
-                  key: _headerKey,
-                  child: _GroupHeader(
-                    firstName: username ?? '',
-                    groupCount: _loading ? 0 : _groups.length,
-                    onHelpTap: _showCoachMarkTutorial,
-                  ),
+                builder: (_, username, __) => _GroupHeader(
+                  firstName: username ?? '',
+                  groupCount: _loading ? 0 : _groups.length,
+                  onHelpTap: _showCoachMarkTutorial,
+                  bulbKey: _bulbKey,
                 ),
               ),
               Expanded(
@@ -361,10 +472,12 @@ class _GroupHeader extends StatelessWidget {
   final String firstName;
   final int groupCount;
   final VoidCallback onHelpTap;
+  final GlobalKey? bulbKey;
   const _GroupHeader({
     required this.firstName,
     required this.groupCount,
     required this.onHelpTap,
+    this.bulbKey,
   });
 
   @override
@@ -410,6 +523,7 @@ class _GroupHeader extends StatelessWidget {
             ),
           ),
           IconButton(
+            key: bulbKey,
             onPressed: onHelpTap,
             tooltip: 'Show tips',
             icon: const Icon(

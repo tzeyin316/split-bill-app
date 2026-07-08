@@ -3,6 +3,7 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../controllers/group_home_controller.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../onboarding/controllers/coach_mark_controller.dart';
 import '../../onboarding/controllers/demo_data_controller.dart';
 import '../../onboarding/widgets/coach_mark_content.dart';
 import '../widgets/payment_form_widgets.dart'
@@ -87,6 +88,15 @@ class GroupHomeTabState extends State<GroupHomeTab> {
 
   Future<void> reload() => _controller.loadBalances(widget.groupId);
 
+  /// "Skip Tutorial" from any step here ends the whole tour and drops
+  /// straight back to Group List — not just this one step.
+  void _endTourEarly() {
+    if (!mounted) return;
+    DemoDataController.instance.end();
+    CoachMarkController.instance.markSeen(CoachMarkController.groupList);
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
   // ── Coach mark tutorial (demo group only) ─────────────────────────────────
   //
   // Picks up right where GroupListPage's demo-card step left off. Two steps:
@@ -149,7 +159,10 @@ class GroupHomeTabState extends State<GroupHomeTab> {
       unFocusAnimationDuration: const Duration(milliseconds: 700),
       pulseEnable: false,
       onFinish: () => _showFirstBalanceCoachMark(),
-      onSkip: () => true,
+      onSkip: () {
+        _endTourEarly();
+        return true;
+      },
     ).show(context: context);
   }
 
@@ -202,7 +215,10 @@ class GroupHomeTabState extends State<GroupHomeTab> {
           _openDebtDetail(debts.first, showTutorial: true);
         }
       },
-      onSkip: () => true,
+      onSkip: () {
+        _endTourEarly();
+        return true;
+      },
     ).show(context: context);
   }
 
@@ -764,6 +780,16 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
 
   bool get _iAmCreditor => widget.debt.creditorId == widget.myMemberId;
 
+  /// "Skip Tutorial" here ends the whole tour and drops straight back to
+  /// Group List — popUntil first also closes this sheet along the way,
+  /// since it's a route on the same Navigator stack.
+  void _endTourEarly() {
+    if (!mounted) return;
+    DemoDataController.instance.end();
+    CoachMarkController.instance.markSeen(CoachMarkController.groupList);
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -843,7 +869,10 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
         if (mounted) Navigator.of(context).pop();
         widget.onTutorialFinished?.call();
       },
-      onSkip: () => true,
+      onSkip: () {
+        _endTourEarly();
+        return true;
+      },
     ).show(context: context);
   }
 

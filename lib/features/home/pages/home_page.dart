@@ -1,17 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../group/pages/group_list_page.dart';
 import '../../tax/pages/tax_page.dart';
 import '../../profile/pages/profile_page.dart';
+import '../../onboarding/controllers/coach_mark_controller.dart';
+import '../../onboarding/controllers/demo_data_controller.dart';
+import '../../onboarding/widgets/coach_mark_content.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
+  // Public so HomeShellController can hold a GlobalKey<HomePageState> and
+  // reach in from outside this widget's own subtree (see
+  // lib/features/onboarding/controllers/home_shell_controller.dart).
   @override
-  State<HomePage> createState() => _HomePageState();
+  State<HomePage> createState() => HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class HomePageState extends State<HomePage> {
   int _currentIndex = 0;
 
   static const _tabs = ['Groups', 'Tax Relief', 'Profile'];
@@ -21,11 +28,181 @@ class _HomePageState extends State<HomePage> {
     Icons.person_rounded,
   ];
 
+  // Coach mark hand-off targets — let the demo tour reach into a specific
+  // tab's own tutorial once it's been switched to, same idea as
+  // GroupDetailPage's _homeKey/_activityKey/_analysisKey.
+  final _groupListKey = GlobalKey<GroupListPageState>();
+  final _taxKey = GlobalKey<TaxPageState>();
+  final _profileKey = GlobalKey<ProfilePageState>();
+
+  // Coach mark target — the Tax Relief item in the bottom nav. Spotlighted
+  // as the hand-off step from GroupDetailPage's tour once it pops back out
+  // to Group List — see continueTourToTax() below.
+  final _taxNavKey = GlobalKey();
+
+  // Coach mark target — the Profile item in the bottom nav. Spotlighted as
+  // the hand-off step from TaxPage's own tour once it finishes — see
+  // continueTourToProfile() below.
+  final _profileNavKey = GlobalKey();
+
   late final List<Widget> _pages = [
-    const GroupListPage(),
-    const TaxPage(),
-    const ProfilePage(),
+    GroupListPage(key: _groupListKey),
+    TaxPage(key: _taxKey),
+    ProfilePage(key: _profileKey),
   ];
+
+  // ── Tour hand-off (demo group only) ─────────────────────────────────────
+  //
+  // Called by GroupDetailPage once the Analysis tab's tour (and the More
+  // Options explainer after it) finishes and it has popped back out to
+  // Group List — see _continueTourToTax in group_detail_page.dart. Rather
+  // than switching tabs for the user, this spotlights the Tax Relief item
+  // in the bottom nav and waits for a real tap — same "require the actual
+  // action" pattern GroupDetailPage uses for its own Activity/Analysis nav
+  // hand-offs.
+  void continueTourToTax() {
+    if (!mounted) return;
+    // Mirrors GroupActivityTab → GroupAnalysisTab's own hand-off: the pop
+    // that got us back here is still settling, so measuring _taxNavKey's
+    // position immediately can grab a stale spot. Give it a beat first.
+    Future.delayed(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      TutorialCoachMark(
+        targets: [
+          TargetFocus(
+            identify: 'tax_nav',
+            keyTarget: _taxNavKey,
+            shape: ShapeLightFocus.RRect,
+            radius: 16,
+            paddingFocus: 6,
+            enableOverlayTab: false,
+            enableTargetTab: true,
+            contents: [
+              TargetContent(
+                align: ContentAlign.top,
+                builder: (context, controller) => CoachMarkContent(
+                  title: 'Track your tax relief',
+                  description:
+                      'The Tax Relief tab pulls in any expense you\'ve '
+                      'tagged with a relief category, ready for e-Filing.',
+                  hint: 'Tap Tax Relief to continue',
+                ),
+              ),
+            ],
+          ),
+        ],
+        hideSkip: false,
+        alignSkip: Alignment.topRight,
+        colorShadow: Colors.black,
+        opacityShadow: 0.8,
+        focusAnimationDuration: const Duration(milliseconds: 700),
+        unFocusAnimationDuration: const Duration(milliseconds: 700),
+        // The dimmed overlay intercepts the tap before it reaches the real
+        // nav item, so forward it here — the exact same tab switch a real
+        // tap would do — then hand off to TaxPage's own tour.
+        onClickTarget: (target) {
+          if (target.identify != 'tax_nav') return;
+          setState(() => _currentIndex = 1);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _taxKey.currentState?.showCoachMarkTutorial();
+          });
+        },
+        onSkip: () {
+          endTour();
+          return true;
+        },
+      ).show(context: context);
+    });
+  }
+
+  /// Skip, tapped from either the Tax Relief or Profile nav spotlight —
+  /// neither has a route to pop through at that point, so this reaches
+  /// directly into GroupListPage to hide the demo group and mark the tour
+  /// seen, then drops the visible tab back to Groups (a no-op if we're
+  /// already there, as we are when skipping from the Tax Relief spotlight;
+  /// meaningful when skipping from Profile's, reached from the Tax Relief
+  /// tab). Falls back to ending the demo data directly if the page somehow
+  /// isn't mounted.
+  void endTour() {
+    if (!mounted) return;
+    final listState = _groupListKey.currentState;
+    if (listState != null) {
+      listState.endTutorial();
+    } else {
+      DemoDataController.instance.end();
+      CoachMarkController.instance.markSeen(CoachMarkController.groupList);
+    }
+    setState(() => _currentIndex = 0);
+  }
+
+  // ── Tour hand-off (demo group only), part 2 ─────────────────────────────
+  //
+  // Called by TaxPageState once its own tour finishes — see
+  // _showExportStep's onFinish in tax_page.dart. Same "require a real tap"
+  // treatment as continueTourToTax() above: spotlight the Profile item in
+  // the bottom nav and wait for a real tap, rather than switching tabs for
+  // the user.
+  void continueTourToProfile() {
+    if (!mounted) return;
+    // No navigation/pop involved getting here (TaxPageState calls this
+    // directly), so — unlike continueTourToTax() above — there's no
+    // transition to wait out before measuring _profileNavKey.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      TutorialCoachMark(
+        targets: [
+          TargetFocus(
+            identify: 'profile_nav',
+            keyTarget: _profileNavKey,
+            shape: ShapeLightFocus.RRect,
+            radius: 16,
+            paddingFocus: 6,
+            enableOverlayTab: false,
+            enableTargetTab: true,
+            contents: [
+              TargetContent(
+                align: ContentAlign.top,
+                builder: (context, controller) => CoachMarkContent(
+                  title: 'Your account',
+                  description:
+                      'Manage your profile and settings from here — the '
+                      'last stop on this tour.',
+                  hint: 'Tap Profile to continue',
+                ),
+              ),
+            ],
+          ),
+        ],
+        hideSkip: false,
+        alignSkip: Alignment.topRight,
+        colorShadow: Colors.black,
+        opacityShadow: 0.8,
+        focusAnimationDuration: const Duration(milliseconds: 700),
+        unFocusAnimationDuration: const Duration(milliseconds: 700),
+        // The dimmed overlay intercepts the tap before it reaches the real
+        // nav item, so forward it here — the exact same tab switch a real
+        // tap would do — then hand off to ProfilePage's own tour.
+        onClickTarget: (target) {
+          if (target.identify != 'profile_nav') return;
+          setState(() => _currentIndex = 2);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _profileKey.currentState?.showCoachMarkTutorial();
+          });
+        },
+        onSkip: () {
+          endTour();
+          return true;
+        },
+      ).show(context: context);
+    });
+  }
+
+  /// Called once ProfilePageState's tour — the genuine last step of the
+  /// whole onboarding tour — ends, so the demo group visibly disappears
+  /// back on the tab the user started from.
+  void backToGroupsTab() {
+    if (mounted) setState(() => _currentIndex = 0);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -47,46 +224,52 @@ class _HomePageState extends State<HomePage> {
             child: Row(
               children: List.generate(_tabs.length, (i) {
                 final selected = i == _currentIndex;
-                return Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() => _currentIndex = i),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          _icons[i],
-                          size: 22,
+                final item = GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _currentIndex = i),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        _icons[i],
+                        size: 22,
+                        color:
+                            selected ? AppColors.charcoal : AppColors.textHint,
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        _tabs[i],
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.w400,
                           color: selected
                               ? AppColors.charcoal
                               : AppColors.textHint,
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          _tabs[i],
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight:
-                                selected ? FontWeight.w600 : FontWeight.w400,
-                            color: selected
-                                ? AppColors.charcoal
-                                : AppColors.textHint,
-                          ),
+                      ),
+                      const SizedBox(height: 2),
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        width: selected ? 18 : 0,
+                        height: 2,
+                        decoration: BoxDecoration(
+                          color: AppColors.primary,
+                          borderRadius: BorderRadius.circular(1),
                         ),
-                        const SizedBox(height: 2),
-                        AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          width: selected ? 18 : 0,
-                          height: 2,
-                          decoration: BoxDecoration(
-                            color: AppColors.primary,
-                            borderRadius: BorderRadius.circular(1),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 );
+                // Coach mark targets — Tax Relief (index 1) for
+                // continueTourToTax()'s nav spotlight, Profile (index 2)
+                // for continueTourToProfile()'s.
+                final GlobalKey? navKey =
+                    i == 1 ? _taxNavKey : (i == 2 ? _profileNavKey : null);
+                final wrapped = navKey == null
+                    ? item
+                    : KeyedSubtree(key: navKey, child: item);
+                return Expanded(child: wrapped);
               }),
             ),
           ),

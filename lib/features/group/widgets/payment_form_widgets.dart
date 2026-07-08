@@ -69,6 +69,13 @@ class PaymentFormTemplate extends StatelessWidget {
   final String? dateError;
   final String? saveError;
 
+  // Coach-mark targets — only populated by AddPaymentPage's tour mode so
+  // each section can be spotlighted together as one block. Optional and
+  // harmless when left null (normal add/edit usage).
+  final GlobalKey? basicInfoKey;
+  final GlobalKey? fromToKey;
+  final GlobalKey? amountCurrencyKey;
+
   // Callbacks
   final VoidCallback onPickDate;
   final VoidCallback onFetchRate;
@@ -103,6 +110,9 @@ class PaymentFormTemplate extends StatelessWidget {
     required this.rateApiError,
     required this.dateError,
     required this.saveError,
+    this.basicInfoKey,
+    this.fromToKey,
+    this.amountCurrencyKey,
     required this.onPickDate,
     required this.onFetchRate,
     required this.onSave,
@@ -146,490 +156,532 @@ class PaymentFormTemplate extends StatelessWidget {
                 ),
               )
             else ...[
-              // ── Date ───────────────────────────────────────────────────────
-              const _SheetLabel('Date'),
-              _SheetPad(
+              KeyedSubtree(
+                key: basicInfoKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    GestureDetector(
-                      onTap: onPickDate,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 14),
-                        decoration: BoxDecoration(
-                          color: AppColors.surface,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: dateError != null
-                                ? AppColors.error
-                                : AppColors.border,
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.calendar_today_rounded,
-                              size: 16,
-                              color: dateError != null
-                                  ? AppColors.error
-                                  : AppColors.textSecondary,
-                            ),
-                            const SizedBox(width: 10),
-                            Text(
-                              date == null
-                                  ? 'Select a date'
-                                  : '${date!.day.toString().padLeft(2, '0')} ${kExpenseMonths[date!.month - 1]} ${date!.year}',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: date == null
-                                    ? AppColors.textHint
-                                    : AppColors.textPrimary,
+                    // ── Date ───────────────────────────────────────────────────────
+                    const _SheetLabel('Date'),
+                    _SheetPad(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          GestureDetector(
+                            onTap: onPickDate,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 14),
+                              decoration: BoxDecoration(
+                                color: AppColors.surface,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: dateError != null
+                                      ? AppColors.error
+                                      : AppColors.border,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.calendar_today_rounded,
+                                    size: 16,
+                                    color: dateError != null
+                                        ? AppColors.error
+                                        : AppColors.textSecondary,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    date == null
+                                        ? 'Select a date'
+                                        : '${date!.day.toString().padLeft(2, '0')} ${kExpenseMonths[date!.month - 1]} ${date!.year}',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w500,
+                                      color: date == null
+                                          ? AppColors.textHint
+                                          : AppColors.textPrimary,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
+                          ),
+                          if (dateError != null) _FieldError(dateError!),
+                        ],
+                      ),
+                    ),
+
+                    // ── Description ─────────────────────────────────────────────
+                    const _SheetLabel('Description'),
+                    _SheetPad(
+                      child: TextField(
+                        controller: descCtrl,
+                        style: const TextStyle(
+                            fontSize: 14, color: AppColors.textPrimary),
+                        decoration: InputDecoration(
+                          hintText: 'e.g. Settling dinner bill',
+                          hintStyle: const TextStyle(
+                              color: AppColors.textHint, fontSize: 14),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide:
+                                const BorderSide(color: AppColors.border),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide:
+                                const BorderSide(color: AppColors.border),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            borderSide: const BorderSide(
+                                color: AppColors.charcoal, width: 1.5),
+                          ),
+                          filled: true,
+                          fillColor: AppColors.surface,
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 12),
                         ),
                       ),
                     ),
-                    if (dateError != null) _FieldError(dateError!),
                   ],
                 ),
               ),
 
-              // ── Description ─────────────────────────────────────────────
-              const _SheetLabel('Description'),
-              _SheetPad(
-                child: TextField(
-                  controller: descCtrl,
-                  style: const TextStyle(
-                      fontSize: 14, color: AppColors.textPrimary),
-                  decoration: InputDecoration(
-                    hintText: 'e.g. Settling dinner bill',
-                    hintStyle: const TextStyle(
-                        color: AppColors.textHint, fontSize: 14),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(color: AppColors.border),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: const BorderSide(
-                          color: AppColors.charcoal, width: 1.5),
-                    ),
-                    filled: true,
-                    fillColor: AppColors.surface,
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 12),
-                  ),
-                ),
-              ),
-
               // ── From → To ──────────────────────────────────────────────
-              const _SheetLabel('From → To'),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+              KeyedSubtree(
+                key: fromToKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Column(
+                    const _SheetLabel('From → To'),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              _MemberDropdown(
-                                label: 'Payer',
-                                value: fromMemberId,
-                                members: members,
-                                hasError: fromError != null,
-                                onChanged: onFromChanged,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    _MemberDropdown(
+                                      label: 'Payer',
+                                      value: fromMemberId,
+                                      members: members,
+                                      hasError: fromError != null,
+                                      onChanged: onFromChanged,
+                                    ),
+                                    if (fromError != null)
+                                      _FieldError(fromError!),
+                                  ],
+                                ),
                               ),
-                              if (fromError != null) _FieldError(fromError!),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 4),
+                                child: Container(
+                                  width: 30,
+                                  height: 30,
+                                  decoration: const BoxDecoration(
+                                    color: AppColors.surfaceVariant,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.arrow_forward_rounded,
+                                    size: 14,
+                                    color: AppColors.textSecondary,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    _MemberDropdown(
+                                      label: 'Receiver',
+                                      value: toMemberId,
+                                      members: members
+                                          .where((m) =>
+                                              m['member_id'] != fromMemberId)
+                                          .toList(),
+                                      hasError: toError != null,
+                                      onChanged: onToChanged,
+                                    ),
+                                    if (toError != null) _FieldError(toError!),
+                                  ],
+                                ),
+                              ),
                             ],
                           ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 4),
-                          child: Container(
-                            width: 30,
-                            height: 30,
-                            decoration: const BoxDecoration(
-                              color: AppColors.surfaceVariant,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.arrow_forward_rounded,
-                              size: 14,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _MemberDropdown(
-                                label: 'Receiver',
-                                value: toMemberId,
-                                members: members
-                                    .where(
-                                        (m) => m['member_id'] != fromMemberId)
-                                    .toList(),
-                                hasError: toError != null,
-                                onChanged: onToChanged,
-                              ),
-                              if (toError != null) _FieldError(toError!),
-                            ],
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ],
                 ),
               ),
 
               // ── Amount + Currency ───────────────────────────────────────
-              const _SheetLabel('Amount'),
-              _SheetPad(
+              KeyedSubtree(
+                key: amountCurrencyKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                    const _SheetLabel('Amount'),
+                    _SheetPad(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Currency dropdown
-                          Container(
-                            width: 100,
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            decoration: BoxDecoration(
-                              color: AppColors.surface,
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: currencyError != null
-                                    ? AppColors.error
-                                    : AppColors.border,
-                              ),
-                            ),
-                            child: DropdownButtonHideUnderline(
-                              child: DropdownButton<String>(
-                                value: selectedCurrency,
-                                isExpanded: true,
-                                dropdownColor: AppColors.surface,
-                                icon: const Icon(
-                                  Icons.keyboard_arrow_down_rounded,
-                                  color: AppColors.textSecondary,
-                                  size: 18,
-                                ),
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.textPrimary,
-                                ),
-                                hint: const Text(
-                                  'CCY',
-                                  style: TextStyle(
-                                      fontSize: 13, color: AppColors.textHint),
-                                ),
-                                items: kGroupCurrencies
-                                    .map((c) => c.$2)
-                                    .map((c) => DropdownMenuItem<String>(
-                                          value: c,
-                                          child: Text(c),
-                                        ))
-                                    .toList(),
-                                onChanged: onCurrencyChanged,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          // Amount field
-                          Expanded(
-                            child: TextField(
-                              controller: amountCtrl,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                      decimal: true),
-                              inputFormatters: [
-                                FilteringTextInputFormatter.allow(
-                                    RegExp(r'^\d*\.?\d{0,2}')),
-                              ],
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: AppColors.textPrimary,
-                              ),
-                              decoration: InputDecoration(
-                                hintText: '0.00',
-                                hintStyle: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w400,
-                                  color: AppColors.textHint,
-                                ),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  borderSide:
-                                      const BorderSide(color: AppColors.border),
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  borderSide: BorderSide(
-                                    color: amountError != null
-                                        ? AppColors.error
-                                        : AppColors.border,
-                                  ),
-                                ),
-                                focusedBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  borderSide: const BorderSide(
-                                      color: AppColors.charcoal, width: 1.5),
-                                ),
-                                errorBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  borderSide:
-                                      const BorderSide(color: AppColors.error),
-                                ),
-                                focusedErrorBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  borderSide: const BorderSide(
-                                      color: AppColors.error, width: 1.5),
-                                ),
-                                filled: true,
-                                fillColor: AppColors.surface,
-                                contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 14, vertical: 12),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (currencyError != null || amountError != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 4),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            if (currencyError != null)
-                              _FieldError(currencyError!),
-                            if (amountError != null) _FieldError(amountError!),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-
-              // ── Exchange rate (only when currency differs from base) ─────
-              if (!sameCurrency) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
-                  child: Row(
-                    children: [
-                      const Text(
-                        'Exchange Rate',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary,
-                          letterSpacing: 0.3,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '(1 ${selectedCurrency ?? ''} = ? $baseCurrency)',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.textSecondary,
-                          fontWeight: FontWeight.w400,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                _SheetPad(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            // Rate input
-                            Expanded(
-                              child: TextField(
-                                controller: rateCtrl,
-                                keyboardType:
-                                    const TextInputType.numberWithOptions(
-                                        decimal: true),
-                                inputFormatters: [
-                                  FilteringTextInputFormatter.allow(
-                                      RegExp(r'^\d*\.?\d{0,6}')),
-                                ],
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  color: AppColors.textPrimary,
-                                ),
-                                decoration: InputDecoration(
-                                  hintText: 'e.g. 4.06',
-                                  hintStyle: const TextStyle(
-                                    color: AppColors.textHint,
-                                    fontSize: 14,
-                                  ),
-                                  border: OutlineInputBorder(
+                          IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                // Currency dropdown
+                                Container(
+                                  width: 100,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surface,
                                     borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(
-                                        color: AppColors.border),
-                                  ),
-                                  enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: BorderSide(
-                                      color: rateError != null
+                                    border: Border.all(
+                                      color: currencyError != null
                                           ? AppColors.error
                                           : AppColors.border,
                                     ),
                                   ),
-                                  focusedBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(
-                                        color: AppColors.charcoal, width: 1.5),
-                                  ),
-                                  errorBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(
-                                        color: AppColors.error),
-                                  ),
-                                  focusedErrorBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(
-                                        color: AppColors.error, width: 1.5),
-                                  ),
-                                  filled: true,
-                                  fillColor: AppColors.surface,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 14, vertical: 12),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            // Fetch rate button
-                            GestureDetector(
-                              onTap: fetchingRate ? null : onFetchRate,
-                              child: Container(
-                                width: 44,
-                                decoration: BoxDecoration(
-                                  color: fetchingRate
-                                      ? AppColors.charcoal
-                                          .withValues(alpha: 0.6)
-                                      : AppColors.charcoal,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                alignment: Alignment.center,
-                                child: fetchingRate
-                                    ? const SizedBox(
-                                        width: 16,
-                                        height: 16,
-                                        child: CircularProgressIndicator(
-                                          color: Colors.white,
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(
-                                        Icons.currency_exchange_rounded,
+                                  child: DropdownButtonHideUnderline(
+                                    child: DropdownButton<String>(
+                                      value: selectedCurrency,
+                                      isExpanded: true,
+                                      dropdownColor: AppColors.surface,
+                                      icon: const Icon(
+                                        Icons.keyboard_arrow_down_rounded,
+                                        color: AppColors.textSecondary,
                                         size: 18,
-                                        color: Colors.white,
                                       ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      // Validation error
-                      if (rateError != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: _FieldError(rateError!),
-                        ),
-                      // API error banner
-                      if (rateApiError != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: AppColors.charcoal,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Icon(Icons.info_outline_rounded,
-                                    size: 14, color: Colors.white70),
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                      hint: const Text(
+                                        'CCY',
+                                        style: TextStyle(
+                                            fontSize: 13,
+                                            color: AppColors.textHint),
+                                      ),
+                                      items: kGroupCurrencies
+                                          .map((c) => c.$2)
+                                          .map((c) => DropdownMenuItem<String>(
+                                                value: c,
+                                                child: Text(c),
+                                              ))
+                                          .toList(),
+                                      onChanged: onCurrencyChanged,
+                                    ),
+                                  ),
+                                ),
                                 const SizedBox(width: 8),
+                                // Amount field
                                 Expanded(
-                                  child: Text(
-                                    rateApiError!,
+                                  child: TextField(
+                                    controller: amountCtrl,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                            decimal: true),
+                                    inputFormatters: [
+                                      FilteringTextInputFormatter.allow(
+                                          RegExp(r'^\d*\.?\d{0,2}')),
+                                    ],
                                     style: const TextStyle(
-                                      fontSize: 12,
-                                      color: Colors.white,
+                                      fontSize: 14,
                                       fontWeight: FontWeight.w500,
+                                      color: AppColors.textPrimary,
+                                    ),
+                                    decoration: InputDecoration(
+                                      hintText: '0.00',
+                                      hintStyle: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w400,
+                                        color: AppColors.textHint,
+                                      ),
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        borderSide: const BorderSide(
+                                            color: AppColors.border),
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        borderSide: BorderSide(
+                                          color: amountError != null
+                                              ? AppColors.error
+                                              : AppColors.border,
+                                        ),
+                                      ),
+                                      focusedBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        borderSide: const BorderSide(
+                                            color: AppColors.charcoal,
+                                            width: 1.5),
+                                      ),
+                                      errorBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        borderSide: const BorderSide(
+                                            color: AppColors.error),
+                                      ),
+                                      focusedErrorBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                        borderSide: const BorderSide(
+                                            color: AppColors.error, width: 1.5),
+                                      ),
+                                      filled: true,
+                                      fillColor: AppColors.surface,
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                              horizontal: 14, vertical: 12),
                                     ),
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                        ),
-                      // Live converted amount preview
-                      if (convertedAmount != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceVariant,
-                              borderRadius: BorderRadius.circular(8),
+                          if (currencyError != null || amountError != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (currencyError != null)
+                                    _FieldError(currencyError!),
+                                  if (amountError != null)
+                                    _FieldError(amountError!),
+                                ],
+                              ),
                             ),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.swap_horiz_rounded,
-                                    size: 14, color: AppColors.textSecondary),
-                                const SizedBox(width: 8),
-                                Text(
-                                  '≈ $baseCurrency ${convertedAmount!.toStringAsFixed(2)}',
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.textPrimary,
+                        ],
+                      ),
+                    ),
+
+                    // ── Exchange rate (only when currency differs from base) ─────
+                    if (!sameCurrency) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
+                        child: Row(
+                          children: [
+                            const Text(
+                              'Exchange Rate',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textSecondary,
+                                letterSpacing: 0.3,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              '(1 ${selectedCurrency ?? ''} = ? $baseCurrency)',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textSecondary,
+                                fontWeight: FontWeight.w400,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      _SheetPad(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  // Rate input
+                                  Expanded(
+                                    child: TextField(
+                                      controller: rateCtrl,
+                                      keyboardType:
+                                          const TextInputType.numberWithOptions(
+                                              decimal: true),
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.allow(
+                                            RegExp(r'^\d*\.?\d{0,6}')),
+                                      ],
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        color: AppColors.textPrimary,
+                                      ),
+                                      decoration: InputDecoration(
+                                        hintText: 'e.g. 4.06',
+                                        hintStyle: const TextStyle(
+                                          color: AppColors.textHint,
+                                          fontSize: 14,
+                                        ),
+                                        border: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          borderSide: const BorderSide(
+                                              color: AppColors.border),
+                                        ),
+                                        enabledBorder: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          borderSide: BorderSide(
+                                            color: rateError != null
+                                                ? AppColors.error
+                                                : AppColors.border,
+                                          ),
+                                        ),
+                                        focusedBorder: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          borderSide: const BorderSide(
+                                              color: AppColors.charcoal,
+                                              width: 1.5),
+                                        ),
+                                        errorBorder: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          borderSide: const BorderSide(
+                                              color: AppColors.error),
+                                        ),
+                                        focusedErrorBorder: OutlineInputBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                          borderSide: const BorderSide(
+                                              color: AppColors.error,
+                                              width: 1.5),
+                                        ),
+                                        filled: true,
+                                        fillColor: AppColors.surface,
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                                horizontal: 14, vertical: 12),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  // Fetch rate button
+                                  GestureDetector(
+                                    onTap: fetchingRate ? null : onFetchRate,
+                                    child: Container(
+                                      width: 44,
+                                      decoration: BoxDecoration(
+                                        color: fetchingRate
+                                            ? AppColors.charcoal
+                                                .withValues(alpha: 0.6)
+                                            : AppColors.charcoal,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: fetchingRate
+                                          ? const SizedBox(
+                                              width: 16,
+                                              height: 16,
+                                              child: CircularProgressIndicator(
+                                                color: Colors.white,
+                                                strokeWidth: 2,
+                                              ),
+                                            )
+                                          : const Icon(
+                                              Icons.currency_exchange_rounded,
+                                              size: 18,
+                                              color: Colors.white,
+                                            ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            // Validation error
+                            if (rateError != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: _FieldError(rateError!),
+                              ),
+                            // API error banner
+                            if (rateApiError != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.charcoal,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Icon(Icons.info_outline_rounded,
+                                          size: 14, color: Colors.white70),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          rateApiError!,
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.white,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                const SizedBox(width: 4),
-                                const Text(
-                                  '(converted amount)',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.textSecondary,
+                              ),
+                            // Live converted amount preview
+                            if (convertedAmount != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceVariant,
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(Icons.swap_horiz_rounded,
+                                          size: 14,
+                                          color: AppColors.textSecondary),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        '≈ $baseCurrency ${convertedAmount!.toStringAsFixed(2)}',
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.textPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      const Text(
+                                        '(converted amount)',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ],
-                            ),
-                          ),
+                              ),
+                          ],
                         ),
+                      ),
                     ],
-                  ),
+                  ],
                 ),
-              ],
+              ),
 
               // ── Save error banner ───────────────────────────────────
               if (saveError != null)

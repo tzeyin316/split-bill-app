@@ -4,7 +4,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/confirm_delete_dialog.dart';
+import '../../onboarding/controllers/coach_mark_controller.dart';
 import '../../onboarding/controllers/demo_data_controller.dart';
+import '../../onboarding/controllers/home_shell_controller.dart';
 import '../../onboarding/widgets/coach_mark_content.dart';
 import '../controllers/group_controller.dart';
 import 'group_activity_tab.dart';
@@ -46,6 +48,12 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
   // True while GroupActivityTab is showing its receipt-scan loading overlay.
   // Used to lock the floating bottom nav so it can't be tapped mid-scan.
   bool _activityOverlayLoading = false;
+
+  // Guards the PopScope below — true only while _continueTourToTax's own
+  // popUntil is unwinding. Without this, that pop trips onPopInvoked just
+  // like a real back-button press would, ending the demo before TaxPage
+  // ever gets a chance to check DemoDataController.isActive.
+  bool _tourContinuing = false;
 
   static const _tabs = ['Home', 'Activity', 'Analysis'];
   static const _icons = [
@@ -298,7 +306,10 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
             _activityKey.currentState?.showCoachMarkTutorial();
           });
         },
-        onSkip: () => true,
+        onSkip: () {
+          _endWholeTour();
+          return true;
+        },
       ).show(context: context);
     });
   }
@@ -358,7 +369,10 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
             _analysisKey.currentState?.showCoachMarkTutorial();
           });
         },
-        onSkip: () => true,
+        onSkip: () {
+          _endWholeTour();
+          return true;
+        },
       ).show(context: context);
     });
   }
@@ -405,22 +419,45 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         ),
       ],
       hideSkip: false,
-      // Nudged in from the extreme corner so it sits beside the real ⋮
-      // button instead of overlapping it — that button is right at the
-      // corner itself.
-      alignSkip: const Alignment(0.55, -1.0),
+      // Under the real ⋮ button's spotlight — same right-ish x, but lower
+      // (past the AppBar) so it sits below the button instead of beside it.
+      alignSkip: const Alignment(1.0, -0.85),
       colorShadow: Colors.black,
       opacityShadow: 0.8,
       // Straight cut, no grow/shrink — same treatment as the Analysis tab.
       focusAnimationDuration: const Duration(milliseconds: 700),
       unFocusAnimationDuration: const Duration(milliseconds: 700),
       pulseEnable: false,
-      onFinish: () => _endWholeTour(),
+      onFinish: () => _continueTourToTax(),
       onSkip: () {
         _endWholeTour();
         return true;
       },
     ).show(context: context);
+  }
+
+  // ── Coach mark tutorial hand-off, part 4 (demo group only) ──────────────
+  //
+  // Called once the More Options explainer above finishes. Tax Relief and
+  // Profile aren't tabs inside this group at all — they're sibling tabs in
+  // the bottom-nav shell — so this pops all the way back out of the group
+  // first, then reaches into HomePage via the shared GlobalKey bridge to
+  // switch tabs and resume the tour there.
+  void _continueTourToTax() {
+    if (widget.groupId != DemoDataController.demoGroupId) return;
+    if (!mounted) return;
+    _tourContinuing = true;
+    // popUntil() reverses the exiting route's AnimationController
+    // synchronously, which notifies the Overlay's opacity listeners and
+    // tries to rebuild it — fatal if called while TutorialCoachMarkWidget
+    // (itself hosted in an Overlay) is still mid-build from this very
+    // onFinish callback. Defer a frame, same fix as GroupActivityTab's
+    // _endTourEarly and its Manual Record / Record Payment hand-offs.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).popUntil((r) => r.isFirst);
+      HomeShellController.instance.homeKey.currentState?.continueTourToTax();
+    });
   }
 
   /// Genuinely the last step of the whole tour — flips DemoDataController
@@ -429,7 +466,14 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
   void _endWholeTour() {
     if (!mounted) return;
     DemoDataController.instance.end();
-    Navigator.of(context).popUntil((r) => r.isFirst);
+    CoachMarkController.instance.markSeen(CoachMarkController.groupList);
+    // Deferred for the same reason as _continueTourToTax above — every
+    // onSkip that reaches this is fired while TutorialCoachMarkWidget is
+    // still mid-build, so the popUntil can't run synchronously here either.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).popUntil((r) => r.isFirst);
+    });
   }
 
   Widget _buildMoreMenuButton() {
@@ -453,6 +497,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
     return PopScope(
       canPop: true,
       onPopInvoked: (didPop) {
+        if (_tourContinuing) return;
         if (widget.groupId == DemoDataController.demoGroupId) {
           DemoDataController.instance.end();
         }

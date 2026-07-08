@@ -5,12 +5,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import 'package:uuid/uuid.dart';
 import '../../../data/services/currency_api.dart';
 import '../controllers/expense_controller.dart';
 import '../controllers/group_controller.dart';
 import '../../../models/receipt_scan_result_model.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../onboarding/controllers/demo_data_controller.dart';
+import '../../onboarding/widgets/coach_mark_content.dart';
 import '../widgets/expense_form_widgets.dart';
 
 // ── Edit-mode seed data ────────────────────────────────────────────────────────
@@ -136,6 +139,22 @@ class AddExpensePage extends StatefulWidget {
   /// [_writeChildren]'s existing storage-upload logic picks it up on save.
   final String? initialReceiptPath;
 
+  /// When true, this page opens purely as an onboarding-tour explainer:
+  /// every real field/button becomes non-interactive (see the IgnorePointer
+  /// in build()) and a coach mark walks through each step section-by-section,
+  /// advancing _step/_pageCtrl directly rather than through the real
+  /// Next button (which would otherwise block on empty-field validation).
+  final bool tourMode;
+
+  /// Fires once the tour has walked all 3 steps and this page has popped
+  /// itself. Only meaningful when [tourMode] is true.
+  final VoidCallback? onTourFinished;
+
+  /// Fires if "Skip Tutorial" is tapped anywhere during the tour, after this
+  /// page has popped itself — the caller is expected to end the whole tour,
+  /// not just this page, matching every other skip handler in the app.
+  final VoidCallback? onTourSkip;
+
   const AddExpensePage({
     super.key,
     required this.groupId,
@@ -145,6 +164,9 @@ class AddExpensePage extends StatefulWidget {
     this.editSeed,
     this.initialScan,
     this.initialReceiptPath,
+    this.tourMode = false,
+    this.onTourFinished,
+    this.onTourSkip,
   });
 
   bool get isEditing => editSeed != null;
@@ -160,6 +182,21 @@ class _AddExpensePageState extends State<AddExpensePage> {
   // ── Wizard Step ─────────────────────────────────────────────────────────────
   int _step = 0;
   late final PageController _pageCtrl;
+
+  // ── Tour targets (only used when widget.tourMode is true) ──────────────────
+  // One key per explained section — see _showBasicInfoCoachMark/
+  // _showAmountEntryCoachMark/_showTaxCoachMark/_showBillSummaryCoachMark/
+  // _showStep2CoachMark/_showStep3CoachMark. Always created (harmless
+  // otherwise), same pattern as _AddSheet's optional keys in
+  // group_activity_tab.dart.
+  final _basicInfoKey = GlobalKey();
+  final _amountEntryKey = GlobalKey();
+  final _taxKey = GlobalKey();
+  final _billSummaryKey = GlobalKey();
+  final _paidBySplitKey = GlobalKey();
+  final _splitBreakdownKey = GlobalKey();
+  final _taxReliefKey = GlobalKey();
+  final _receiptKey = GlobalKey();
 
   // ── Step 1 Validation ───────────────────────────────────────────────────────
   String? _descError;
@@ -269,7 +306,28 @@ class _AddExpensePageState extends State<AddExpensePage> {
       }
     }
 
-    _loadMembers();
+    if (widget.tourMode) {
+      // Real member lookups have nothing to query — the demo group is
+      // deliberately never written to SQLite/Supabase (see
+      // DemoDataController's doc comment) — and the currency would
+      // otherwise default to baseCurrency (MYR for the demo group),
+      // leaving the Currency & Rate row with nothing worth explaining.
+      // USD gives Step 1 a real conversion row; the demo members give
+      // Step 2 real names.
+      _currency = 'USD';
+      _loadDemoMembers();
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        // Same 300ms settle rule as every other coach mark that follows a
+        // sheet/page transition in this app — measuring GlobalKey positions
+        // before the push animation finishes catches a moving target.
+        await Future.delayed(const Duration(milliseconds: 300));
+        if (!mounted) return;
+        _showBasicInfoCoachMark();
+      });
+    } else {
+      _loadMembers();
+    }
   }
 
   @override
@@ -452,6 +510,29 @@ class _AddExpensePageState extends State<AddExpensePage> {
     } catch (_) {
       if (mounted) setState(() => _loadingMembers = false);
     }
+  }
+
+  /// tourMode-only substitute for [_loadMembers] — the demo group is never
+  /// written to SQLite/Supabase (see DemoDataController's doc comment), so
+  /// GroupController.getMembersByGroup has nothing real to query. Pulls the
+  /// same two demo members shown everywhere else in the tour instead.
+  /// Runs synchronously during initState, before the first build — same
+  /// pattern as [_populateFromSeed], so plain field mutation is enough,
+  /// no setState needed.
+  void _loadDemoMembers() {
+    final realUserId = _client.auth.currentUser?.id ?? '';
+    final list = DemoDataController.instance.demoMembers(realUserId);
+    _members = list;
+    _paidByMemberId = DemoDataController.meId;
+    _incomeTaxMemberId = DemoDataController.meId;
+    _splits = list
+        .map((m) => ExpenseSplitMember(
+              memberId: m['member_id'] as String,
+              displayName: m['display_name'] as String? ?? 'Unknown',
+            ))
+        .toList();
+    _loadingMembers = false;
+    _syncItemControllers();
   }
 
   /// After splits and items are both ready, populate item assignment controllers
@@ -658,6 +739,301 @@ class _AddExpensePageState extends State<AddExpensePage> {
       _pageCtrl.animateToPage(_step,
           duration: const Duration(milliseconds: 320), curve: Curves.easeInOut);
     }
+  }
+
+  // ── Tour (only when widget.tourMode is true) ────────────────────────────────
+  //
+  // Walks the wizard section-by-section. Deliberately doesn't go through
+  // _goNext() — that validates the current step and blocks on empty fields,
+  // but tourMode's IgnorePointer (see build()) means no real input is ever
+  // entered here, so every step would fail validation forever. Instead this
+  // drives _step/_pageCtrl directly and awaits the page animation itself
+  // (rather than a guessed delay) before spotlighting the next step, so the
+  // target is guaranteed on-screen when measured.
+
+  TargetFocus _tourSection({
+    required String identify,
+    required GlobalKey key,
+    required String title,
+    required String description,
+    ContentAlign align = ContentAlign.bottom,
+  }) {
+    return TargetFocus(
+      identify: identify,
+      keyTarget: key,
+      shape: ShapeLightFocus.RRect,
+      radius: 14,
+      paddingFocus: 4,
+      enableOverlayTab: true,
+      enableTargetTab: true,
+      contents: [
+        TargetContent(
+          align: align,
+          builder: (context, controller) => CoachMarkContent(
+            title: title,
+            description: description,
+            hint: 'Tap anywhere to continue',
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Advances to [step] and only calls [next] once every animation that
+  /// setState triggers has actually finished — sequenced, not simultaneous.
+  ///
+  /// Checked against expense_form_widgets.dart: PageView's own transition
+  /// doesn't depend on _step at all (animateToPage takes the target index
+  /// directly), so it can run first while the bottom nav stays in its old
+  /// state. The only thing in ExpenseBottomNavBar actually keyed off
+  /// _step is the Back button's AnimatedOpacity (180ms, via onBack !=
+  /// null — only really changes value on the step 0→1 transition, but
+  /// harmless to always wait for). Previously both were kicked off
+  /// together, so the page slide, the nav's fade, and the next coach
+  /// mark's entrance could all be visibly animating at once.
+  Future<void> _advanceTourStep(int step, VoidCallback next) async {
+    if (!mounted) return;
+    await _pageCtrl.animateToPage(step,
+        duration: const Duration(milliseconds: 320), curve: Curves.easeInOut);
+    if (!mounted) return;
+    setState(() {
+      _step = step;
+      _generalError = null;
+    });
+    await Future.delayed(const Duration(milliseconds: 180));
+    if (!mounted) return;
+    next();
+  }
+
+  /// Scrolls [key] into view within its nearest enclosing Scrollable, if
+  /// any — Step 1 can run taller than the screen once items/taxes are in
+  /// play, so later sections aren't guaranteed to be on-screen yet. No-ops
+  /// harmlessly rather than asserting when there's no Scrollable ancestor.
+  Future<void> _ensureVisible(GlobalKey key) async {
+    final targetContext = key.currentContext;
+    if (targetContext != null && Scrollable.maybeOf(targetContext) != null) {
+      await Scrollable.ensureVisible(
+        targetContext,
+        duration: const Duration(milliseconds: 400),
+        curve: Curves.easeInOut,
+        alignment: 0.15,
+      );
+    }
+  }
+
+  void _tourEndEarly() {
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    widget.onTourSkip?.call();
+  }
+
+  void _tourFinish() {
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    widget.onTourFinished?.call();
+  }
+
+  void _showBasicInfoCoachMark() {
+    if (!mounted) return;
+    TutorialCoachMark(
+      targets: [
+        _tourSection(
+          identify: 'basic_info',
+          key: _basicInfoKey,
+          title: 'The basics',
+          description: 'What it was, when it happened, and which currency '
+              'it was in. Since this one\'s in USD, tap the refresh icon '
+              'next to the rate to auto-fetch today\'s exchange rate.',
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
+      onFinish: () => _showAmountEntryCoachMark(),
+      onSkip: () {
+        _tourEndEarly();
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  void _showAmountEntryCoachMark() {
+    if (!mounted) return;
+    TutorialCoachMark(
+      targets: [
+        _tourSection(
+          identify: 'amount_entry',
+          key: _amountEntryKey,
+          title: 'Enter the amount',
+          description: 'Add each item for a full breakdown — tap the + to '
+              'add another row — or switch to Enter Subtotal if you just '
+              'want one number.',
+          // Above its focus rather than below — the default bottom
+          // placement would land the text on top of the item rows/subtotal
+          // field right underneath this section.
+          align: ContentAlign.top,
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
+      onFinish: () => _showTaxCoachMark(),
+      onSkip: () {
+        _tourEndEarly();
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  Future<void> _showTaxCoachMark() async {
+    if (!mounted) return;
+
+    // Give the tax section something real to point at rather than the
+    // empty "No taxes — tap + to add" state.
+    if (_taxes.isEmpty) {
+      _addTax();
+      // _addTax's setState is async — wait for that rebuild to actually
+      // lay out the new row before measuring where to scroll to below.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+    }
+
+    await _ensureVisible(_taxKey);
+    if (!mounted) return;
+
+    TutorialCoachMark(
+      targets: [
+        _tourSection(
+          identify: 'tax',
+          key: _taxKey,
+          title: 'Add tax',
+          description: 'Add any taxes on the bill — each one applies to the '
+              'subtotal above.',
+          align: ContentAlign.top,
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
+      onFinish: () => _showBillSummaryCoachMark(),
+      onSkip: () {
+        _tourEndEarly();
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  Future<void> _showBillSummaryCoachMark() async {
+    if (!mounted) return;
+
+    await _ensureVisible(_billSummaryKey);
+    if (!mounted) return;
+
+    TutorialCoachMark(
+      targets: [
+        _tourSection(
+          identify: 'bill_summary',
+          key: _billSummaryKey,
+          title: 'Discount, rounding & total',
+          description: 'Apply a discount or rounding adjustment — the '
+              'grand total updates as you go.',
+          align: ContentAlign.top,
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
+      onFinish: () => _advanceTourStep(1, _showStep2CoachMark),
+      onSkip: () {
+        _tourEndEarly();
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  void _showStep2CoachMark() {
+    if (!mounted) return;
+    TutorialCoachMark(
+      targets: [
+        _tourSection(
+          identify: 'paid_by_split',
+          key: _paidBySplitKey,
+          title: 'Who paid, and how to split',
+          description: 'Pick who paid, then choose equally, by amount, or '
+              'by item.',
+        ),
+        _tourSection(
+          identify: 'split_breakdown',
+          key: _splitBreakdownKey,
+          title: 'Split breakdown',
+          description: 'Each member\'s share shows up here, and always '
+              'adds up to the total.',
+          align: ContentAlign.top,
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
+      onFinish: () => _advanceTourStep(2, _showStep3CoachMark),
+      onSkip: () {
+        _tourEndEarly();
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  void _showStep3CoachMark() {
+    if (!mounted) return;
+    TutorialCoachMark(
+      targets: [
+        _tourSection(
+          identify: 'tax_relief',
+          key: _taxReliefKey,
+          title: 'Malaysian tax relief',
+          description: 'Tag an expense to a relief category and who\'s '
+              'claiming it, and it\'ll show up at tax time.',
+        ),
+        _tourSection(
+          identify: 'receipt',
+          key: _receiptKey,
+          title: 'Attach a receipt',
+          description: 'Keep the original receipt on hand for this '
+              'expense — handy for tax season too.',
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
+      onFinish: () => _tourFinish(),
+      onSkip: () {
+        _tourEndEarly();
+        return true;
+      },
+    ).show(context: context);
   }
 
   // ── Validation ──────────────────────────────────────────────────────────────
@@ -1357,81 +1733,90 @@ class _AddExpensePageState extends State<AddExpensePage> {
   Widget build(BuildContext context) {
     final title = widget.isEditing ? 'Edit Expense' : 'Add Expense';
 
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      resizeToAvoidBottomInset: true,
-      // ── App Bar ────────────────────────────────────────────────────────────
-      appBar: AppBar(
+    // tourMode shows the real page but makes every real tap/keystroke a
+    // no-op — Back/Next/Save, the AppBar back arrow, and every field all
+    // stop firing. The coach mark's own overlay sits in the Navigator's
+    // Overlay stack (a separate layer entirely), so IgnorePointer here has
+    // no effect on its "tap anywhere to continue" gestures.
+    return IgnorePointer(
+      ignoring: widget.tourMode,
+      child: Scaffold(
         backgroundColor: AppColors.background,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back_rounded,
-              color: AppColors.textPrimary),
-          onPressed: () => Navigator.pop(context),
+        resizeToAvoidBottomInset: true,
+        // ── App Bar ────────────────────────────────────────────────────────────
+        appBar: AppBar(
+          backgroundColor: AppColors.background,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          leading: IconButton(
+            icon: const Icon(Icons.arrow_back_rounded,
+                color: AppColors.textPrimary),
+            onPressed: () => Navigator.pop(context),
+          ),
+          title: Text(
+            title,
+            style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary),
+          ),
+          centerTitle: false,
         ),
-        title: Text(
-          title,
-          style: const TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textPrimary),
+        // ── Page body ──────────────────────────────────────────────────────────
+        body: PageView(
+          controller: _pageCtrl,
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
+            ExpenseWizardCard(
+              step: 0,
+              title: 'Fill In The Details',
+              stepLabel: 'Step 1',
+              isEditing: widget.isEditing,
+              onBack: _goBack,
+              onNext: _goNext,
+              isLast: false,
+              error: _step == 0 ? _generalError : null,
+              onClose: () => Navigator.pop(context),
+              child: _buildStep1(),
+            ),
+            ExpenseWizardCard(
+              step: 1,
+              title: 'Split The Bill',
+              stepLabel: 'Step 2',
+              isEditing: widget.isEditing,
+              onBack: _goBack,
+              onNext: _goNext,
+              isLast: false,
+              error: (_step == 1 && _splitMethod != 'amount')
+                  ? _generalError
+                  : null,
+              onClose: () => Navigator.pop(context),
+              child: _buildStep2(),
+            ),
+            ExpenseWizardCard(
+              step: 2,
+              title: 'Income Tax Relief',
+              stepLabel: 'Step 3',
+              isEditing: widget.isEditing,
+              onBack: _goBack,
+              onNext: _goNext,
+              isLast: true,
+              saving: _saving,
+              error: _step == 2 ? _generalError : null,
+              onClose: () => Navigator.pop(context),
+              child: _buildStep3(),
+            ),
+          ],
         ),
-        centerTitle: false,
-      ),
-      // ── Page body ──────────────────────────────────────────────────────────
-      body: PageView(
-        controller: _pageCtrl,
-        physics: const NeverScrollableScrollPhysics(),
-        children: [
-          ExpenseWizardCard(
-            step: 0,
-            title: 'Fill In The Details',
-            stepLabel: 'Step 1',
-            isEditing: widget.isEditing,
-            onBack: _goBack,
-            onNext: _goNext,
-            isLast: false,
-            error: _step == 0 ? _generalError : null,
-            onClose: () => Navigator.pop(context),
-            child: _buildStep1(),
-          ),
-          ExpenseWizardCard(
-            step: 1,
-            title: 'Split The Bill',
-            stepLabel: 'Step 2',
-            isEditing: widget.isEditing,
-            onBack: _goBack,
-            onNext: _goNext,
-            isLast: false,
-            error:
-                (_step == 1 && _splitMethod != 'amount') ? _generalError : null,
-            onClose: () => Navigator.pop(context),
-            child: _buildStep2(),
-          ),
-          ExpenseWizardCard(
-            step: 2,
-            title: 'Income Tax Relief',
-            stepLabel: 'Step 3',
-            isEditing: widget.isEditing,
-            onBack: _goBack,
-            onNext: _goNext,
-            isLast: true,
-            saving: _saving,
-            error: _step == 2 ? _generalError : null,
-            onClose: () => Navigator.pop(context),
-            child: _buildStep3(),
-          ),
-        ],
-      ),
-      // ── Sticky bottom nav bar ──────────────────────────────────────────────
-      bottomNavigationBar: ExpenseBottomNavBar(
-        step: _step,
-        isLast: _step == 2,
-        saving: _saving,
-        isEditing: widget.isEditing,
-        onBack: _step > 0 ? _goBack : null,
-        onNext: _goNext,
+        // ── Sticky bottom nav bar ──────────────────────────────────────────────
+        bottomNavigationBar: ExpenseBottomNavBar(
+          step: _step,
+          isLast: _step == 2,
+          saving: _saving,
+          isEditing: widget.isEditing,
+          onBack: _step > 0 ? _goBack : null,
+          onNext: _goNext,
+        ),
       ),
     );
   }
@@ -1442,278 +1827,334 @@ class _AddExpensePageState extends State<AddExpensePage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const ExpenseFieldLabel('Description'),
-        ExpensePad(
-          child: ExpenseField(
-            controller: _descCtrl,
-            hint: 'e.g. Starbucks Coffee',
-            errorText: _attemptedStep1 ? _descError : null,
-            onChanged: (_) {
-              if (_attemptedStep1) _validateStep1();
-            },
-          ),
-        ),
-        const ExpenseFieldLabel('Date & Category'),
-        ExpensePad(
-          child: Row(children: [
-            Expanded(
-              child: GestureDetector(
-                onTap: _pickDate,
-                child: ExpenseTile(
-                  child: Row(children: [
-                    const Icon(Icons.calendar_today_rounded,
-                        size: 14, color: AppColors.textSecondary),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${kExpenseMonths[_date.month - 1]} ${_date.day}',
-                      style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.textPrimary),
-                    ),
-                  ]),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              flex: 2,
-              child: ExpenseDropdown<String>(
-                value: _category,
-                items: kExpenseCategories,
-                labelOf: (v) => v,
-                onChanged: (v) => setState(() => _category = v!),
-              ),
-            ),
-          ]),
-        ),
-        ExpenseFieldLabel(
-          'Currency & Rate',
-          hint: _isSameCurrency
-              ? null
-              : '(1 $_currency = ? ${widget.baseCurrency})',
-        ),
-        ExpensePad(
-          child: Row(
+        // ── Tour section 1: Description, Date & Category, Currency & Rate ──
+        KeyedSubtree(
+          key: _basicInfoKey,
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox(
-                width: 88,
-                child: ExpenseDropdown<String>(
-                  value: _currency,
-                  items: kGroupCurrencies.map((c) => c.$2).toList(),
-                  labelOf: (v) => v,
-                  onChanged: (v) {
-                    setState(() {
-                      _currency = v!;
-                      _exchangeRateCtrl.clear();
-                    });
-                    _recalcSplits();
-                  },
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
+              const ExpenseFieldLabel('Description'),
+              ExpensePad(
                 child: ExpenseField(
-                  controller: _exchangeRateCtrl,
-                  hint: _isSameCurrency ? '1.0000' : 'e.g. 4.06',
-                  enabled: !_isSameCurrency,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
-                  ],
+                  controller: _descCtrl,
+                  hint: 'e.g. Starbucks Coffee',
+                  errorText: _attemptedStep1 ? _descError : null,
                   onChanged: (_) {
-                    setState(() {});
-                    _recalcSplits();
+                    if (_attemptedStep1) _validateStep1();
                   },
                 ),
               ),
-              const SizedBox(width: 8),
-              GestureDetector(
-                onTap: (_isSameCurrency || _fetchingRate)
-                    ? null
-                    : _fetchExchangeRateFromBnm,
-                child: Container(
-                  width: 44,
-                  height: 44,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: _isSameCurrency
-                        ? AppColors.surfaceVariant
-                        : AppColors.charcoal,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
+              const ExpenseFieldLabel('Date & Category'),
+              ExpensePad(
+                child: Row(children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: _pickDate,
+                      child: ExpenseTile(
+                        child: Row(children: [
+                          const Icon(Icons.calendar_today_rounded,
+                              size: 14, color: AppColors.textSecondary),
+                          const SizedBox(width: 6),
+                          Text(
+                            '${kExpenseMonths[_date.month - 1]} ${_date.day}',
+                            style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.textPrimary),
+                          ),
+                        ]),
+                      ),
+                    ),
                   ),
-                  child: _fetchingRate
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
-                        )
-                      : Icon(
-                          Icons.sync_rounded,
-                          size: 20,
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 2,
+                    child: ExpenseDropdown<String>(
+                      value: _category,
+                      items: kExpenseCategories,
+                      labelOf: (v) => v,
+                      onChanged: (v) => setState(() => _category = v!),
+                    ),
+                  ),
+                ]),
+              ),
+              ExpenseFieldLabel(
+                'Currency & Rate',
+                hint: _isSameCurrency
+                    ? null
+                    : '(1 $_currency = ? ${widget.baseCurrency})',
+              ),
+              ExpensePad(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 88,
+                      child: ExpenseDropdown<String>(
+                        value: _currency,
+                        items: kGroupCurrencies.map((c) => c.$2).toList(),
+                        labelOf: (v) => v,
+                        onChanged: (v) {
+                          setState(() {
+                            _currency = v!;
+                            _exchangeRateCtrl.clear();
+                          });
+                          _recalcSplits();
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ExpenseField(
+                        controller: _exchangeRateCtrl,
+                        hint: _isSameCurrency ? '1.0000' : 'e.g. 4.06',
+                        enabled: !_isSameCurrency,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        inputFormatters: [
+                          FilteringTextInputFormatter.allow(
+                              RegExp(r'^\d*\.?\d*'))
+                        ],
+                        onChanged: (_) {
+                          setState(() {});
+                          _recalcSplits();
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: (_isSameCurrency || _fetchingRate)
+                          ? null
+                          : _fetchExchangeRateFromBnm,
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
                           color: _isSameCurrency
-                              ? AppColors.textHint
-                              : Colors.white,
+                              ? AppColors.surfaceVariant
+                              : AppColors.charcoal,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.border),
                         ),
+                        child: _fetchingRate
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                    strokeWidth: 2, color: Colors.white),
+                              )
+                            : Icon(
+                                Icons.sync_rounded,
+                                size: 20,
+                                color: _isSameCurrency
+                                    ? AppColors.textHint
+                                    : Colors.white,
+                              ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
         ),
+        // Deliberately outside _amountEntryKey's KeyedSubtree below — the
+        // tour's spotlight for that section should start right at the
+        // toggle chips, not the divider line above them.
         const SizedBox(height: 14),
         const ExpenseSectionDivider(),
-        ExpensePad(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 14, bottom: 2),
-            child: Container(
-              height: 38,
-              decoration: BoxDecoration(
-                color: AppColors.surfaceVariant,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.border),
+        // ── Tour section 2: amount entry (items or subtotal) ───────────────
+        KeyedSubtree(
+          key: _amountEntryKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ExpensePad(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 14, bottom: 2),
+                  child: Container(
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceVariant,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Row(children: [
+                      ExpenseModeChip(
+                        label: 'Enter Subtotal',
+                        selected: _useTotal,
+                        onTap: () {
+                          setState(() {
+                            _useTotal = true;
+                            if (_splitMethod == 'item') _splitMethod = 'equal';
+                          });
+                          _recalcTaxesForBaseChange();
+                          _recalcSplits();
+                        },
+                      ),
+                      ExpenseModeChip(
+                        label: 'Add Items',
+                        selected: !_useTotal,
+                        onTap: () {
+                          setState(() => _useTotal = false);
+                          if (_items.isEmpty) _addItem();
+                          _recalcTaxesForBaseChange();
+                          _recalcSplits();
+                        },
+                      ),
+                    ]),
+                  ),
+                ),
               ),
-              child: Row(children: [
-                ExpenseModeChip(
-                  label: 'Enter Subtotal',
-                  selected: _useTotal,
-                  onTap: () {
-                    setState(() {
-                      _useTotal = true;
-                      if (_splitMethod == 'item') _splitMethod = 'equal';
-                    });
-                    _recalcTaxesForBaseChange();
-                    _recalcSplits();
-                  },
+              if (_useTotal) ...[
+                const ExpenseFieldLabel('Enter Subtotal'),
+                ExpensePad(
+                  child: ExpenseField(
+                    controller: _totalAmountCtrl,
+                    hint: '0.00',
+                    prefix: '$_currency ',
+                    errorText: _attemptedStep1 ? _totalAmountError : null,
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
+                    ],
+                    onChanged: (_) {
+                      if (_attemptedStep1) _validateStep1();
+                      _recalcTaxesForBaseChange();
+                      _recalcSplits();
+                    },
+                    large: true,
+                  ),
                 ),
-                ExpenseModeChip(
-                  label: 'Add Items',
-                  selected: !_useTotal,
-                  onTap: () {
-                    setState(() => _useTotal = false);
-                    if (_items.isEmpty) _addItem();
-                    _recalcTaxesForBaseChange();
-                    _recalcSplits();
-                  },
-                ),
-              ]),
-            ),
-          ),
-        ),
-        if (_useTotal) ...[
-          const ExpenseFieldLabel('Enter Subtotal'),
-          ExpensePad(
-            child: ExpenseField(
-              controller: _totalAmountCtrl,
-              hint: '0.00',
-              prefix: '$_currency ',
-              errorText: _attemptedStep1 ? _totalAmountError : null,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: [
-                FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d*'))
               ],
-              onChanged: (_) {
-                if (_attemptedStep1) _validateStep1();
-                _recalcTaxesForBaseChange();
-                _recalcSplits();
-              },
-              large: true,
-            ),
-          ),
-        ],
-        if (!_useTotal) ...[
-          ExpenseSectionHeader(label: 'ITEMS', onAdd: _addItem),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-            child: Row(children: const [
-              Expanded(flex: 4, child: ExpenseColHeader('Item')),
-              SizedBox(width: 4),
-              SizedBox(width: 40, child: ExpenseColHeader('Qty', center: true)),
-              SizedBox(width: 4),
-              Expanded(flex: 3, child: ExpenseColHeader('Price', center: true)),
-              SizedBox(width: 4),
-              Expanded(flex: 3, child: ExpenseColHeader('Sub', center: true)),
-              SizedBox(width: 28),
-            ]),
-          ),
-          for (var i = 0; i < _items.length; i++)
-            ExpenseItemRowWidget(
-              row: _items[i],
-              onRemove: _items.length > 1 ? () => _removeItem(i) : null,
-              attemptedValidation: _attemptedStep1,
-              onChanged: () {
-                if (_attemptedStep1) _validateStep1();
-                _recalcTaxesForBaseChange();
-                _recalcSplits();
-              },
-            ),
-        ],
-        const SizedBox(height: 14),
-        const ExpenseSectionDivider(),
-        ExpenseSectionHeader(label: 'TAXES', onAdd: _addTax),
-        if (_taxes.isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-            child: Row(children: const [
-              Expanded(flex: 4, child: ExpenseColHeader('Tax Name')),
-              SizedBox(width: 4),
-              Expanded(
-                  flex: 2, child: ExpenseColHeader('Rate %', center: true)),
-              SizedBox(width: 4),
-              Expanded(
-                  flex: 3, child: ExpenseColHeader('Amount', center: true)),
-              SizedBox(width: 28),
-            ]),
-          ),
-          for (var i = 0; i < _taxes.length; i++)
-            ExpenseTaxRowWidget(
-              row: _taxes[i],
-              onRemove: () => _removeTax(i),
-              attemptedValidation: _attemptedStep1,
-              onNameChanged: _onTaxNameChanged,
-              onRateChanged: () => _onTaxRateChanged(_taxes[i]),
-              onAmountChanged: () => _onTaxAmountChanged(_taxes[i]),
-            ),
-        ] else
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text('No taxes — tap + to add',
-                style: TextStyle(fontSize: 12, color: AppColors.textHint)),
-          ),
-        const SizedBox(height: 14),
-        const ExpenseSectionDivider(),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
-          child: Text(
-            'BILL SUMMARY',
-            style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textSecondary,
-                letterSpacing: 1.2),
+              if (!_useTotal) ...[
+                ExpenseSectionHeader(label: 'ITEMS', onAdd: _addItem),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Row(children: const [
+                    Expanded(flex: 4, child: ExpenseColHeader('Item')),
+                    SizedBox(width: 4),
+                    SizedBox(
+                        width: 40,
+                        child: ExpenseColHeader('Qty', center: true)),
+                    SizedBox(width: 4),
+                    Expanded(
+                        flex: 3,
+                        child: ExpenseColHeader('Price', center: true)),
+                    SizedBox(width: 4),
+                    Expanded(
+                        flex: 3, child: ExpenseColHeader('Sub', center: true)),
+                    SizedBox(width: 28),
+                  ]),
+                ),
+                for (var i = 0; i < _items.length; i++)
+                  ExpenseItemRowWidget(
+                    row: _items[i],
+                    onRemove: _items.length > 1 ? () => _removeItem(i) : null,
+                    attemptedValidation: _attemptedStep1,
+                    onChanged: () {
+                      if (_attemptedStep1) _validateStep1();
+                      _recalcTaxesForBaseChange();
+                      _recalcSplits();
+                    },
+                  ),
+              ],
+            ],
           ),
         ),
-        ExpenseTotalsBlock(
-          itemsSubtotal: _itemsSubtotal,
-          taxesTotal: _taxesTotal,
-          discountCtrl: _discountCtrl,
-          roundingCtrl: _roundingCtrl,
-          grandTotal: _grandTotal,
-          currency: _currency,
-          useTotal: _useTotal,
-          onChanged: () {
-            setState(() {});
-            _recalcSplits();
-          },
-          convertedGrandTotal:
-              _isSameCurrency ? null : _grandTotal * _exchangeRate,
-          baseCurrency: _isSameCurrency ? null : widget.baseCurrency,
+        // Deliberately outside _taxKey's KeyedSubtree below — same reason
+        // as the divider before _amountEntryKey.
+        const SizedBox(height: 14),
+        const ExpenseSectionDivider(),
+        // ── Tour section 3: taxes ───────────────────────────────────────────
+        KeyedSubtree(
+          key: _taxKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ExpenseSectionHeader(label: 'TAXES', onAdd: _addTax),
+              if (_taxes.isNotEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Row(children: const [
+                    Expanded(flex: 4, child: ExpenseColHeader('Tax Name')),
+                    SizedBox(width: 4),
+                    Expanded(
+                        flex: 2,
+                        child: ExpenseColHeader('Rate %', center: true)),
+                    SizedBox(width: 4),
+                    Expanded(
+                        flex: 3,
+                        child: ExpenseColHeader('Amount', center: true)),
+                    SizedBox(width: 28),
+                  ]),
+                ),
+                for (var i = 0; i < _taxes.length; i++)
+                  ExpenseTaxRowWidget(
+                    row: _taxes[i],
+                    onRemove: () => _removeTax(i),
+                    attemptedValidation: _attemptedStep1,
+                    onNameChanged: _onTaxNameChanged,
+                    onRateChanged: () => _onTaxRateChanged(_taxes[i]),
+                    onAmountChanged: () => _onTaxAmountChanged(_taxes[i]),
+                  ),
+              ] else
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Text('No taxes — tap + to add',
+                      style:
+                          TextStyle(fontSize: 12, color: AppColors.textHint)),
+                ),
+            ],
+          ),
         ),
-        const SizedBox(height: 8),
+        // Deliberately outside _billSummaryKey's KeyedSubtree below — same
+        // reason as the divider before _taxKey.
+        const SizedBox(height: 14),
+        const ExpenseSectionDivider(),
+        // ── Tour section 4: bill summary (discount, rounding, total) ───────
+        KeyedSubtree(
+          key: _billSummaryKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+                child: Text(
+                  'BILL SUMMARY',
+                  style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textSecondary,
+                      letterSpacing: 1.2),
+                ),
+              ),
+              ExpenseTotalsBlock(
+                itemsSubtotal: _itemsSubtotal,
+                taxesTotal: _taxesTotal,
+                discountCtrl: _discountCtrl,
+                roundingCtrl: _roundingCtrl,
+                grandTotal: _grandTotal,
+                currency: _currency,
+                useTotal: _useTotal,
+                onChanged: () {
+                  setState(() {});
+                  _recalcSplits();
+                },
+                convertedGrandTotal:
+                    _isSameCurrency ? null : _grandTotal * _exchangeRate,
+                baseCurrency: _isSameCurrency ? null : widget.baseCurrency,
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -1738,179 +2179,202 @@ class _AddExpensePageState extends State<AddExpensePage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const ExpenseFieldLabel('Paid By'),
-        ExpensePad(
+        // ── Tour section 1: Paid By + Split method ──────────────────────────
+        KeyedSubtree(
+          key: _paidBySplitKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: (_attemptedStep2 && _paidByError != null)
-                        ? AppColors.error
-                        : AppColors.border,
-                    width:
-                        (_attemptedStep2 && _paidByError != null) ? 1.5 : 1.0,
-                  ),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: _paidByMemberId,
-                    isExpanded: true,
-                    dropdownColor: AppColors.surface,
-                    style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textPrimary),
-                    icon: const Icon(Icons.keyboard_arrow_down_rounded,
-                        size: 18, color: AppColors.textSecondary),
-                    items: _members.map((m) {
-                      final isLeft = m['status'] == 'left';
-                      return DropdownMenuItem<String>(
-                        value: m['member_id'] as String,
-                        enabled: !isLeft,
-                        child: Text(
-                          m['display_name'] as String? ?? 'Unknown',
-                          overflow: TextOverflow.ellipsis,
-                          style: isLeft
-                              ? const TextStyle(color: AppColors.textHint)
-                              : null,
+              const ExpenseFieldLabel('Paid By'),
+              ExpensePad(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: (_attemptedStep2 && _paidByError != null)
+                              ? AppColors.error
+                              : AppColors.border,
+                          width: (_attemptedStep2 && _paidByError != null)
+                              ? 1.5
+                              : 1.0,
                         ),
-                      );
-                    }).toList(),
-                    onChanged: (v) {
-                      setState(() => _paidByMemberId = v);
-                      if (_incomeTaxMemberId == _paidByMemberId ||
-                          _incomeTaxMemberId == null) {
-                        setState(() => _incomeTaxMemberId = v);
-                      }
-                      if (_attemptedStep2) _validateStep2();
-                    },
-                  ),
+                      ),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<String>(
+                          value: _paidByMemberId,
+                          isExpanded: true,
+                          dropdownColor: AppColors.surface,
+                          style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.textPrimary),
+                          icon: const Icon(Icons.keyboard_arrow_down_rounded,
+                              size: 18, color: AppColors.textSecondary),
+                          items: _members.map((m) {
+                            final isLeft = m['status'] == 'left';
+                            return DropdownMenuItem<String>(
+                              value: m['member_id'] as String,
+                              enabled: !isLeft,
+                              child: Text(
+                                m['display_name'] as String? ?? 'Unknown',
+                                overflow: TextOverflow.ellipsis,
+                                style: isLeft
+                                    ? const TextStyle(color: AppColors.textHint)
+                                    : null,
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (v) {
+                            setState(() => _paidByMemberId = v);
+                            if (_incomeTaxMemberId == _paidByMemberId ||
+                                _incomeTaxMemberId == null) {
+                              setState(() => _incomeTaxMemberId = v);
+                            }
+                            if (_attemptedStep2) _validateStep2();
+                          },
+                        ),
+                      ),
+                    ),
+                    if (_attemptedStep2 && _paidByError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6, top: 4),
+                        child: Text(
+                          _paidByError!,
+                          style: const TextStyle(
+                              fontSize: 11,
+                              color: AppColors.error,
+                              fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              if (_attemptedStep2 && _paidByError != null)
-                Padding(
-                  padding: const EdgeInsets.only(left: 6, top: 4),
-                  child: Text(
-                    _paidByError!,
-                    style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.error,
-                        fontWeight: FontWeight.w500),
-                  ),
+              const SizedBox(height: 20),
+              const ExpenseFieldLabel('Split'),
+              ExpensePad(
+                child: ExpenseDropdown<String>(
+                  value: _splitMethod,
+                  items: filteredSplitMethods,
+                  labelOf: (v) {
+                    final idx = kExpenseSplitMethods.indexOf(v);
+                    return idx >= 0 ? kExpenseSplitMethodLabels[idx] : v;
+                  },
+                  onChanged: (v) {
+                    setState(() => _splitMethod = v!);
+                    _recalcSplits();
+                    if (_attemptedStep2) _validateStep2();
+                  },
                 ),
+              ),
             ],
           ),
         ),
-        const SizedBox(height: 20),
-        const ExpenseFieldLabel('Split'),
-        ExpensePad(
-          child: ExpenseDropdown<String>(
-            value: _splitMethod,
-            items: filteredSplitMethods,
-            labelOf: (v) {
-              final idx = kExpenseSplitMethods.indexOf(v);
-              return idx >= 0 ? kExpenseSplitMethodLabels[idx] : v;
-            },
-            onChanged: (v) {
-              setState(() => _splitMethod = v!);
-              _recalcSplits();
-              if (_attemptedStep2) _validateStep2();
-            },
-          ),
-        ),
-        const SizedBox(height: 16),
-        ExpensePad(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFE8F5E9),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFC8E6C9), width: 1),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Total To Split',
-                  style: TextStyle(
-                      fontSize: 13,
-                      color: Color(0xFF2E7D32),
-                      fontWeight: FontWeight.w600),
+        // ── Tour section 2: Total To Split + per-member breakdown ──────────
+        KeyedSubtree(
+          key: _splitBreakdownKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 16),
+              ExpensePad(
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE8F5E9),
+                    borderRadius: BorderRadius.circular(14),
+                    border:
+                        Border.all(color: const Color(0xFFC8E6C9), width: 1),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Total To Split',
+                        style: TextStyle(
+                            fontSize: 13,
+                            color: Color(0xFF2E7D32),
+                            fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        '$_currency ${_grandTotal.toStringAsFixed(2)}',
+                        style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF1B5E20)),
+                      ),
+                    ],
+                  ),
                 ),
-                Text(
-                  '$_currency ${_grandTotal.toStringAsFixed(2)}',
-                  style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF1B5E20)),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        if (_splitMethod == 'item' && !_useTotal) ...[
-          _buildItemizedSplitMatrix()
-        ] else ...[
-          ExpensePad(
-            child: Container(
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.border, width: 0.8),
               ),
-              child: Column(
-                children: [
-                  for (var i = 0; i < _splits.length; i++) ...[
-                    if (i > 0)
-                      const Divider(
-                          height: 1,
-                          thickness: 0.6,
-                          indent: 16,
-                          endIndent: 16,
-                          color: AppColors.border),
-                    ExpenseSplitMemberTile(
-                      split: _splits[i],
-                      splitMethod: _splitMethod,
-                      currency: _currency,
-                      onToggle: (val) {
-                        setState(() {
-                          _splits[i].included = val;
-                          if (!val && _splitMethod == 'amount') {
-                            _splits[i].amountCtrl.text = '';
-                          }
-                        });
-                        _recalcSplits();
-                      },
-                      onAmountChanged: () {
-                        setState(() {});
-                        if (_attemptedStep2) _validateStep2();
-                      },
-                      baseCurrency:
-                          _isSameCurrency ? null : widget.baseCurrency,
-                      exchangeRate: _exchangeRate,
+              const SizedBox(height: 16),
+              if (_splitMethod == 'item' && !_useTotal) ...[
+                _buildItemizedSplitMatrix()
+              ] else ...[
+                ExpensePad(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.border, width: 0.8),
                     ),
-                  ],
-                ],
-              ),
-            ),
+                    child: Column(
+                      children: [
+                        for (var i = 0; i < _splits.length; i++) ...[
+                          if (i > 0)
+                            const Divider(
+                                height: 1,
+                                thickness: 0.6,
+                                indent: 16,
+                                endIndent: 16,
+                                color: AppColors.border),
+                          ExpenseSplitMemberTile(
+                            split: _splits[i],
+                            splitMethod: _splitMethod,
+                            currency: _currency,
+                            onToggle: (val) {
+                              setState(() {
+                                _splits[i].included = val;
+                                if (!val && _splitMethod == 'amount') {
+                                  _splits[i].amountCtrl.text = '';
+                                }
+                              });
+                              _recalcSplits();
+                            },
+                            onAmountChanged: () {
+                              setState(() {});
+                              if (_attemptedStep2) _validateStep2();
+                            },
+                            baseCurrency:
+                                _isSameCurrency ? null : widget.baseCurrency,
+                            exchangeRate: _exchangeRate,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                if (_splitMethod == 'amount' &&
+                    _attemptedStep2 &&
+                    _generalError != null)
+                  ExpensePad(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: ExpenseErrorBanner(message: _generalError!),
+                    ),
+                  ),
+              ],
+              const SizedBox(height: 12),
+            ],
           ),
-          if (_splitMethod == 'amount' &&
-              _attemptedStep2 &&
-              _generalError != null)
-            ExpensePad(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: ExpenseErrorBanner(message: _generalError!),
-              ),
-            ),
-        ],
-        const SizedBox(height: 12),
+        ),
       ],
     );
   }
@@ -2101,76 +2565,98 @@ class _AddExpensePageState extends State<AddExpensePage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const ExpenseFieldLabel('Income Tax Relief Category'),
-        ExpensePad(
-          child: TaxReliefPickerField(
-            selectedCode: _incomeTaxCategory,
-            onChanged: (code) => setState(() {
-              _incomeTaxCategory = code;
-              if (code == null) {
-                _incomeTaxMemberId = null;
-              } else {
-                // Default claimed-by to paid-by on first selecting a
-                // category — but only if nothing's already chosen, so
-                // toggling the category off and back on doesn't clobber a
-                // manual pick.
-                _incomeTaxMemberId ??= _paidByMemberId;
-              }
-            }),
+        // ── Tour section 1: tax relief category + claimed under ────────────
+        KeyedSubtree(
+          key: _taxReliefKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ExpenseFieldLabel('Income Tax Relief Category'),
+              ExpensePad(
+                child: TaxReliefPickerField(
+                  selectedCode: _incomeTaxCategory,
+                  onChanged: (code) => setState(() {
+                    _incomeTaxCategory = code;
+                    if (code == null) {
+                      _incomeTaxMemberId = null;
+                    } else {
+                      // Default claimed-by to paid-by on first selecting a
+                      // category — but only if nothing's already chosen, so
+                      // toggling the category off and back on doesn't
+                      // clobber a manual pick.
+                      _incomeTaxMemberId ??= _paidByMemberId;
+                    }
+                  }),
+                ),
+              ),
+              const ExpenseFieldLabel('Claimed Under'),
+              ExpensePad(
+                child: Opacity(
+                  opacity: taxCategoryChosen ? 1.0 : 0.38,
+                  child: AbsorbPointer(
+                    absorbing: !taxCategoryChosen,
+                    child: _members.isEmpty
+                        ? ExpenseTile(
+                            child: Text('No members in this group.',
+                                style: TextStyle(
+                                    fontSize: 13, color: AppColors.textHint)),
+                          )
+                        : ExpenseDropdown<String>(
+                            value:
+                                taxCategoryChosen ? _incomeTaxMemberId : null,
+                            hint: taxCategoryChosen
+                                ? 'Select Member (Optional)'
+                                : 'Select a category first',
+                            items: _members
+                                .map((m) => m['member_id'] as String)
+                                .toList(),
+                            labelOf: (v) {
+                              final m = _members.firstWhere(
+                                  (m) => m['member_id'] == v,
+                                  orElse: () => {'display_name': v});
+                              return m['display_name'] as String? ?? v;
+                            },
+                            isEnabled: (v) {
+                              final m = _members.firstWhere(
+                                  (m) => m['member_id'] == v,
+                                  orElse: () => {'status': 'active'});
+                              return m['status'] != 'left';
+                            },
+                            onChanged: (v) =>
+                                setState(() => _incomeTaxMemberId = v),
+                            nullable: true,
+                          ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        const ExpenseFieldLabel('Claimed Under'),
-        ExpensePad(
-          child: Opacity(
-            opacity: taxCategoryChosen ? 1.0 : 0.38,
-            child: AbsorbPointer(
-              absorbing: !taxCategoryChosen,
-              child: _members.isEmpty
-                  ? ExpenseTile(
-                      child: Text('No members in this group.',
-                          style: TextStyle(
-                              fontSize: 13, color: AppColors.textHint)),
-                    )
-                  : ExpenseDropdown<String>(
-                      value: taxCategoryChosen ? _incomeTaxMemberId : null,
-                      hint: taxCategoryChosen
-                          ? 'Select Member (Optional)'
-                          : 'Select a category first',
-                      items: _members
-                          .map((m) => m['member_id'] as String)
-                          .toList(),
-                      labelOf: (v) {
-                        final m = _members.firstWhere(
-                            (m) => m['member_id'] == v,
-                            orElse: () => {'display_name': v});
-                        return m['display_name'] as String? ?? v;
-                      },
-                      isEnabled: (v) {
-                        final m = _members.firstWhere(
-                            (m) => m['member_id'] == v,
-                            orElse: () => {'status': 'active'});
-                        return m['status'] != 'left';
-                      },
-                      onChanged: (v) => setState(() => _incomeTaxMemberId = v),
-                      nullable: true,
-                    ),
-            ),
+        // ── Tour section 2: receipt ─────────────────────────────────────────
+        KeyedSubtree(
+          key: _receiptKey,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ExpenseFieldLabel('Receipt'),
+              ExpensePad(
+                child: ExpenseReceiptPicker(
+                  file: _receiptFile,
+                  onPick: _pickReceipt,
+                  onView: _viewReceipt,
+                  onRemove: () => setState(() {
+                    _receiptFile = null;
+                    _receiptLocalPath = null;
+                    _receiptRemoved = true;
+                  }),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
           ),
         ),
-        const ExpenseFieldLabel('Receipt'),
-        ExpensePad(
-          child: ExpenseReceiptPicker(
-            file: _receiptFile,
-            onPick: _pickReceipt,
-            onView: _viewReceipt,
-            onRemove: () => setState(() {
-              _receiptFile = null;
-              _receiptLocalPath = null;
-              _receiptRemoved = true;
-            }),
-          ),
-        ),
-        const SizedBox(height: 8),
       ],
     );
   }

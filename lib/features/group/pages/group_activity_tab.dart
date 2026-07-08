@@ -7,6 +7,7 @@ import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/receipt_scan_api.dart';
 import '../../../models/receipt_scan_result_model.dart';
+import '../../onboarding/controllers/coach_mark_controller.dart';
 import '../../onboarding/controllers/demo_data_controller.dart';
 import '../../onboarding/widgets/coach_mark_content.dart';
 import '../../tax/controllers/tax_controller.dart';
@@ -109,6 +110,24 @@ class GroupActivityTabState extends State<GroupActivityTab> {
 
   Future<void> reload() => _load();
 
+  /// "Skip Tutorial" from any step here ends the whole tour and drops
+  /// straight back to Group List — not just this one step.
+  void _endTourEarly() {
+    if (!mounted) return;
+    DemoDataController.instance.end();
+    CoachMarkController.instance.markSeen(CoachMarkController.groupList);
+    // popUntil() reverses the exiting route's AnimationController
+    // synchronously, which notifies the Overlay's opacity listeners and
+    // tries to rebuild it — fatal if called while TutorialCoachMarkWidget
+    // (itself hosted in an Overlay) is still mid-build/mid-teardown from
+    // this very onSkip callback. Defer a frame so the coach mark's own
+    // build has fully settled first.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    });
+  }
+
   // ── Coach mark tutorial (demo group only) ─────────────────────────────────
   void showCoachMarkTutorial() {
     if (widget.groupId != DemoDataController.demoGroupId) return;
@@ -156,7 +175,10 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           _showAddSheetForTour();
         }
       },
-      onSkip: () => true,
+      onSkip: () {
+        _endTourEarly();
+        return true;
+      },
     ).show(context: context);
   }
 
@@ -229,64 +251,51 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       focusAnimationDuration: const Duration(milliseconds: 700),
       unFocusAnimationDuration: const Duration(milliseconds: 700),
       pulseEnable: false,
-      onFinish: () => _showManualPaymentCoachMark(),
+      onFinish: () => _showManualOptionCoachMark(),
       onSkip: () {
-        if (mounted) Navigator.pop(context);
+        _endTourEarly();
         return true;
       },
     ).show(context: context);
   }
 
-  // Stage 2 — Manual Record and Record Payment, kept as separate steps.
-  // Moving (default) focus/unfocus animation, but still no pulse. Copy
-  // here is a placeholder — real explanations are coming later.
-  void _showManualPaymentCoachMark() {
+  // Stage 2 — Manual Record only. Finishing this spotlight closes the add
+  // sheet and pushes the real Add Expense wizard in tour mode (see
+  // AddExpensePage's tourMode/onTourFinished/onTourSkip) so it can be
+  // explained section-by-section without requiring any real input — see
+  // that page for how it drives its own steps. Record Payment is
+  // deliberately not chained onto this step anymore; it's resumed
+  // separately once the wizard's tour hands control back (see
+  // _continueTourToPaymentOption below).
+  void _showManualOptionCoachMark() {
     if (!mounted) return;
-
-    TargetFocus optionTarget({
-      required String identify,
-      required GlobalKey key,
-      required String title,
-      required String description,
-    }) {
-      return TargetFocus(
-        identify: identify,
-        keyTarget: key,
-        shape: ShapeLightFocus.RRect,
-        radius: 12,
-        paddingFocus: 2,
-        enableOverlayTab: true,
-        enableTargetTab: true,
-        contents: [
-          TargetContent(
-            align: ContentAlign.top,
-            builder: (context, controller) => CoachMarkContent(
-              title: title,
-              description: description,
-              hint: 'Tap anywhere to continue',
-            ),
-          ),
-        ],
-      );
-    }
 
     TutorialCoachMark(
       targets: [
-        optionTarget(
+        TargetFocus(
           identify: 'sheet_manual',
-          key: _manualOptionKey,
-          title: 'Manual Record',
-          description:
-              'Skip the receipt entirely and fill in an expense — amount, '
-              'category, and who paid — by hand.',
-        ),
-        optionTarget(
-          identify: 'sheet_payment',
-          key: _paymentOptionKey,
-          title: 'Record Payment',
-          description:
-              'Log a settlement between members, like when someone pays '
-              'back what they owe, separate from an expense.',
+          keyTarget: _manualOptionKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 12,
+          paddingFocus: 2,
+          // Forced tap — same pattern as the Add button (activity_add):
+          // the real row opens the real wizard, so the next step can walk
+          // through its actual sections.
+          enableOverlayTab: false,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.top,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Manual Record',
+                description:
+                    'Skip the receipt entirely and fill in an expense — '
+                    'amount, category, and who paid — by hand. Let\'s take '
+                    'a look.',
+                hint: 'Tap "Manual Record" to continue',
+              ),
+            ),
+          ],
         ),
       ],
       hideSkip: false,
@@ -295,14 +304,151 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       opacityShadow: 0.8,
       focusAnimationDuration: const Duration(milliseconds: 700),
       unFocusAnimationDuration: const Duration(milliseconds: 700),
-      pulseEnable: true,
-      onFinish: () {
-        if (mounted) Navigator.pop(context); // close the sheet
-        WidgetsBinding.instance
-            .addPostFrameCallback((_) => _showFirstExpenseCoachMark());
+      pulseEnable: false,
+      onClickTarget: (target) {
+        if (target.identify != 'sheet_manual') return;
+        // Pop (closing the add sheet) and push both need to happen after
+        // this frame — popping synchronously here hits the same "setState
+        // during build" crash as _endTourEarly's popUntil, since we're
+        // still inside TutorialCoachMarkWidget's own build/teardown at this
+        // point. Deferring only the push (and popping immediately) was the
+        // bug — the pop needs deferring too.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          Navigator.pop(context); // close the add sheet
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => AddExpensePage(
+                groupId: widget.groupId,
+                baseCurrency: widget.baseCurrency,
+                entryType: 'manual',
+                onSaved: () {},
+                tourMode: true,
+                onTourFinished: _continueTourToPaymentOption,
+                onTourSkip: _endTourEarly,
+              ),
+            ),
+          );
+        });
       },
       onSkip: () {
-        if (mounted) Navigator.pop(context);
+        _endTourEarly();
+        return true;
+      },
+    ).show(context: context);
+  }
+
+  /// Called once AddExpensePage's own tourMode walkthrough finishes and
+  /// pops itself. Reopens the add sheet and jumps straight to Record
+  /// Payment, skipping upload/camera/manual since those are already
+  /// covered.
+  void _continueTourToPaymentOption() {
+    if (!mounted) return;
+    // This fires as AddExpensePage's onTourFinished callback, which —
+    // same as that page's own Navigator.pop() — completes as soon as
+    // pop() is *called*, not once its slide transition actually finishes
+    // (see _continueTourToAnalysis in group_detail_page.dart for the same
+    // issue). Opening a brand new bottom sheet immediately, while that pop
+    // is still animating, is what left _paymentOptionKey without a stable
+    // position to measure a moment later ("It was not possible to obtain
+    // target position (sheet_payment)"). Give the pop time to settle
+    // before opening the sheet at all, then the usual 300ms for the
+    // sheet's own entrance animation before measuring its row.
+    Future.delayed(const Duration(milliseconds: 300), () {
+      if (!mounted) return;
+      showModalBottomSheet(
+        context: context,
+        backgroundColor: Colors.transparent,
+        isDismissible: false,
+        enableDrag: false,
+        builder: (_) => _AddSheet(
+          onExpenseTap: (_) {},
+          onPaymentTap: () {},
+          uploadCameraKey: _uploadCameraKey,
+          manualKey: _manualOptionKey,
+          paymentKey: _paymentOptionKey,
+        ),
+      );
+      Future.delayed(const Duration(milliseconds: 300), () {
+        if (mounted) _showPaymentOptionCoachMark();
+      });
+    });
+  }
+
+  // Stage 3 — Record Payment only, resumed after the Add Expense wizard's
+  // own tour hands control back via _continueTourToPaymentOption above.
+  // Finishing this step opens AddPaymentPage in its own tour mode (see
+  // that page's _showTourCoachMarks) rather than jumping straight to the
+  // first-expense spotlight — see onFinish below.
+  void _showPaymentOptionCoachMark() {
+    if (!mounted) return;
+
+    TutorialCoachMark(
+      targets: [
+        TargetFocus(
+          identify: 'sheet_payment',
+          keyTarget: _paymentOptionKey,
+          shape: ShapeLightFocus.RRect,
+          radius: 12,
+          paddingFocus: 2,
+          // Forced tap — same pattern as the Add button (activity_add) and
+          // Manual Record above: the real row opens the real payment sheet
+          // so the next step can walk through its actual sections.
+          enableOverlayTab: false,
+          enableTargetTab: true,
+          contents: [
+            TargetContent(
+              align: ContentAlign.top,
+              builder: (context, controller) => CoachMarkContent(
+                title: 'Record Payment',
+                description:
+                    'Log a settlement between members, like when someone '
+                    'pays back what they owe, separate from an expense.',
+                hint: 'Tap "Record Payment" to continue',
+              ),
+            ),
+          ],
+        ),
+      ],
+      hideSkip: false,
+      alignSkip: Alignment.topRight,
+      colorShadow: Colors.black,
+      opacityShadow: 0.8,
+      focusAnimationDuration: const Duration(milliseconds: 700),
+      unFocusAnimationDuration: const Duration(milliseconds: 700),
+      pulseEnable: false,
+      onClickTarget: (target) {
+        if (target.identify != 'sheet_payment') return;
+        // Same fix as Manual Record above — pop and push both deferred
+        // together, since popping synchronously here (still inside
+        // TutorialCoachMarkWidget's own build) is what was crashing and
+        // knocking the tour back to Group List instead of into the
+        // payment sheet.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          Navigator.pop(context); // close the add sheet
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => AddPaymentPage(
+                groupId: widget.groupId,
+                baseCurrency: widget.baseCurrency,
+                onSaved: () {},
+                tourMode: true,
+                // Payment tour's own last-step finish pops itself, landing
+                // back here on the Activity tab, then hands off to the
+                // next step in this tab's tour — same handoff shape as
+                // _continueTourToPaymentOption above.
+                onTourFinished: _showFirstExpenseCoachMark,
+                onTourSkip: _endTourEarly,
+              ),
+            ),
+          );
+        });
+      },
+      onSkip: () {
+        _endTourEarly();
         return true;
       },
     ).show(context: context);
@@ -312,13 +458,21 @@ class GroupActivityTabState extends State<GroupActivityTab> {
   // Purely explanatory now — doesn't navigate into ExpenseDetailPage at
   // all. Tap anywhere (including the card itself) just moves on.
 
-  void _showFirstExpenseCoachMark() {
+  void _showFirstExpenseCoachMark() async {
     if (!mounted) return;
     final firstExpense = _feed.where((i) => i.isExpense).firstOrNull;
     if (firstExpense == null) {
       widget.onContinueTourToAnalysis?.call();
       return;
     }
+
+    // This step is reached right after a full-page pop (from the payment
+    // tour) or a bottom-sheet close — both are still mid-transition on the
+    // very next frame. Measuring _firstExpenseKey's position before that
+    // settles is what caused the spotlight to render offset; same 300ms
+    // rule used everywhere else in this tour.
+    await Future.delayed(const Duration(milliseconds: 300));
+    if (!mounted) return;
 
     TutorialCoachMark(
       targets: [
@@ -351,7 +505,10 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       unFocusAnimationDuration: const Duration(milliseconds: 700),
       pulseEnable: false,
       onFinish: () => widget.onContinueTourToAnalysis?.call(),
-      onSkip: () => true,
+      onSkip: () {
+        _endTourEarly();
+        return true;
+      },
     ).show(context: context);
   }
 

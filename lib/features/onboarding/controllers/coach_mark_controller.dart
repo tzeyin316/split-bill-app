@@ -24,6 +24,7 @@ class CoachMarkController {
   static const expenseForm = 'expense_form';
   static const paymentForm = 'payment_form';
   static const tax = 'tax';
+  static const profile = 'profile';
 
   static const _allKeys = [
     groupList,
@@ -34,6 +35,7 @@ class CoachMarkController {
     expenseForm,
     paymentForm,
     tax,
+    profile,
   ];
 
   Future<bool> hasSeen(String screenKey) async {

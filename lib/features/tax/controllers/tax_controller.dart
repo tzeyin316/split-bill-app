@@ -3,11 +3,13 @@
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/utils/expense_utils.dart';
 import '../../../data/repositories/tax_repository.dart';
 import '../../../models/tax_relief_model.dart';
+import '../../onboarding/controllers/demo_data_controller.dart';
 
 class TaxController {
   TaxController._();
@@ -31,6 +33,23 @@ class TaxController {
   /// expenseId → raw image bytes. Populated in background after cards render.
   /// Used by both the receipt viewer (Image.memory) and PDF generator.
   final Map<String, Uint8List> imageCache = {};
+
+  // ── Demo load (onboarding tour) ─────────────────────────────────────────
+  //
+  // Bypasses the real Supabase-backed load entirely. The cards come
+  // straight from DemoDataController.demoTaxGroups, matching the same
+  // "sample data only, nothing persisted" contract as the demo group.
+  Future<void> loadDemo() async {
+    loading.value = true;
+    error.value = null;
+    groups.value =
+        _sortByLabelNumber(DemoDataController.instance.demoTaxGroups);
+    loading.value = false;
+    // Nothing to prefetch — the one demo receipt loads lazily from the
+    // bundled asset on tap (see _readReceiptBytes below), and doing it here
+    // would just flash the tiny per-icon spinner for no reason.
+    imagesLoading.value = false;
+  }
 
   // ── Load ──────────────────────────────────────────────────────────────────
 
@@ -63,7 +82,7 @@ class TaxController {
       final expenseRows = results[1] as List<TaxExpenseRow>;
       final claimable = applyReliefCaps(rawTotals);
 
-      groups.value = _buildGroups(claimable, expenseRows);
+      groups.value = _sortByLabelNumber(_buildGroups(claimable, expenseRows));
     } catch (e) {
       error.value = e.toString();
       debugPrint('[TaxController] load error: $e');
@@ -112,12 +131,35 @@ class TaxController {
   /// neither the local file nor the online copy is available — the viewer
   /// should show "image not available" in that case.
   Future<Uint8List?> getOrFetchImage(TaxExpenseRow e) async {
+    if (e.expenseId == DemoDataController.demoTaxReceiptId) {
+      final cached = imageCache[e.expenseId];
+      if (cached != null) return cached;
+      final bytes = await _loadDemoReceiptBytes();
+      if (bytes != null) imageCache[e.expenseId] = bytes;
+      return bytes;
+    }
     if (imageCache.containsKey(e.expenseId)) return imageCache[e.expenseId];
     if (!e.hasReceipt) return null;
     final bytes =
         await _readReceiptBytes(e, signedUrlExpiry: const Duration(minutes: 5));
     if (bytes != null) imageCache[e.expenseId] = bytes;
     return bytes;
+  }
+
+  /// Loads the bundled placeholder image for the onboarding tour's one
+  /// "has a receipt" demo row, if one was ever added at
+  /// assets/demo/receipt.jpg. The tour itself never opens this — it only
+  /// shows the receipt icon as present/absent to illustrate both states —
+  /// so no bundled asset is actually required; this just degrades to
+  /// "image not available" in the viewer instead of throwing if someone
+  /// taps the icon and nothing's there.
+  Future<Uint8List?> _loadDemoReceiptBytes() async {
+    try {
+      final data = await rootBundle.load('assets/demo/receipt.jpg');
+      return data.buffer.asUint8List();
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Reads the receipt image bytes: local file first (no network, works
@@ -162,6 +204,26 @@ class TaxController {
 
     // 3) Neither source worked.
     return null;
+  }
+
+  // ── Sort ──────────────────────────────────────────────────────────────────
+  //
+  // Cards are shown in ascending relief-category number (2, 3, 5, 6, 7, 8,
+  // 9, ...) rather than whatever order they were built in — kTaxReliefCaps'
+  // own order for real data, or DemoDataController's list order for the
+  // tour. Pooled categories (mainCode set, e.g. one of 6/7/8 sharing a
+  // capGroup of "6_7_8") sort by their own mainCode, not the shared pool
+  // id, so they land in their correct numeric position individually.
+  List<TaxGroupSummary> _sortByLabelNumber(List<TaxGroupSummary> groups) {
+    int keyFor(TaxGroupSummary g) {
+      final code = g.mainCode ?? g.capGroup;
+      final digits = RegExp(r'^\d+').firstMatch(code)?.group(0);
+      return digits != null ? int.parse(digits) : 999;
+    }
+
+    final sorted = [...groups];
+    sorted.sort((a, b) => keyFor(a).compareTo(keyFor(b)));
+    return sorted;
   }
 
   // ── Build groups ───────────────────────────────────────────────────────────
