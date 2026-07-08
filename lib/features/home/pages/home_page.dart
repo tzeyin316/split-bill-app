@@ -81,10 +81,9 @@ class HomePageState extends State<HomePage> {
               TargetContent(
                 align: ContentAlign.top,
                 builder: (context, controller) => CoachMarkContent(
-                  title: 'Track your tax relief',
+                  title: 'Tax Relief',
                   description:
-                      'The Tax Relief tab pulls in any expense you\'ve '
-                      'tagged with a relief category, ready for e-Filing.',
+                      'The Tax Relief tab shows expenses tagged with relief categories, ready for e-Filing.',
                   hint: 'Tap Tax Relief to continue',
                 ),
               ),
@@ -163,10 +162,9 @@ class HomePageState extends State<HomePage> {
               TargetContent(
                 align: ContentAlign.top,
                 builder: (context, controller) => CoachMarkContent(
-                  title: 'Your account',
+                  title: 'Your Account',
                   description:
-                      'Manage your profile and settings from here — the '
-                      'last stop on this tour.',
+                      'Manage your profile, settings, and preferences from here.',
                   hint: 'Tap Profile to continue',
                 ),
               ),

@@ -142,9 +142,7 @@ class GroupHomeTabState extends State<GroupHomeTab> {
               builder: (context, controller) => CoachMarkContent(
                 title: 'Your overview at a glance',
                 description:
-                    'These four cards show what you\'ve personally spent, '
-                    'the group\'s total, and — once everything\'s netted '
-                    'out — what you owe or are owed.',
+                    'See your spending, the group total, and your final balance with the group.',
                 hint: 'Tap anywhere to continue',
               ),
             ),
@@ -188,9 +186,7 @@ class GroupHomeTabState extends State<GroupHomeTab> {
               builder: (context, controller) => CoachMarkContent(
                 title: 'Settling up',
                 description:
-                    'Tap a balance to see the details and the "Mark as '
-                    'Paid" button — that\'s how a debt gets cleared once '
-                    'money actually changes hands.',
+                    'Tap a balance to view details and mark it as paid once the payment is completed.',
                 hint: 'Tap the balance to continue',
               ),
             ),
@@ -820,10 +816,9 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
             TargetContent(
               align: ContentAlign.top,
               builder: (context, controller) => CoachMarkContent(
-                title: 'Who owes who',
+                title: "",
                 description:
-                    'This shows exactly who owes who, and how much, for '
-                    'this one balance.',
+                    'See who should pay, who should receive, and how much.',
                 hint: 'Tap anywhere to continue',
               ),
             ),
@@ -843,11 +838,9 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
             TargetContent(
               align: ContentAlign.top,
               builder: (context, controller) => CoachMarkContent(
-                title: 'Mark as Paid',
+                title: '',
                 description:
-                    'Tapping this adds a new payment record automatically '
-                    'and updates the balance. We won\'t actually do that '
-                    'here — just showing you how it works.',
+                    'Tap to confirm the payment. It will be recorded and the balance updated automatically.',
                 hint: 'Tap anywhere to continue',
               ),
             ),

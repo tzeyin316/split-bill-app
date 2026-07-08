@@ -108,8 +108,7 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
               builder: (context, controller) => CoachMarkContent(
                 title: 'Group vs My Share',
                 description:
-                    'Group shows everyone\'s spending combined. My Share '
-                    'narrows it down to just the portion that\'s yours.',
+                    "Group shows everyone's spending combined, while My Share shows only your portion.",
                 hint: 'Tap anywhere to continue',
               ),
             ),
@@ -161,11 +160,10 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
               // clearance from the top of the page.
               padding: const EdgeInsets.fromLTRB(20, 80, 8, 0),
               builder: (context, controller) => CoachMarkContent(
-                title: 'Spending by category',
-                description: 'The chart splits total spending into categories, '
-                    'and the exact total for each one is listed right '
-                    'below it.',
-                hint: 'Tap anywhere to finish',
+                title: '',
+                description:
+                    'View spending across categories with the exact amounts listed below.',
+                hint: 'Tap anywhere to continue',
               ),
             ),
           ],

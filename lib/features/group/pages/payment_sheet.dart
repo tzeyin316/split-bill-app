@@ -388,8 +388,8 @@ class _AddPaymentPageState extends State<AddPaymentPage> {
               align: ContentAlign.bottom,
               builder: (context, controller) => CoachMarkContent(
                 title: 'Basic Information',
-                description: 'Start with when the payment happened, plus an '
-                    'optional note about what it was for.',
+                description:
+                    'Enter the payment date and an optional description.',
                 hint: 'Tap anywhere to continue',
               ),
             ),
@@ -470,14 +470,11 @@ class _AddPaymentPageState extends State<AddPaymentPage> {
             TargetContent(
               align: ContentAlign.top,
               builder: (context, controller) => CoachMarkContent(
-                title: 'Amount, Currency & Exchange Rate',
+                title: 'Amount & Currency',
                 description:
-                    'Enter the amount and pick a currency — shown here as '
-                    'USD as an example. Whenever the currency differs from '
-                    'the group\'s base currency, an Exchange Rate field '
-                    'appears: type a rate by hand, or tap the button to '
-                    'fetch the current rate automatically.',
-                hint: 'Tap anywhere to finish',
+                    """Enter the amount and currency. If it differs from the group currency, 
+                    enter the exchange rate manually or tap the refresh icon to fetch it automatically.""",
+                hint: 'Tap anywhere to continue',
               ),
             ),
           ],

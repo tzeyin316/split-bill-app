@@ -60,10 +60,10 @@ class ProfilePageState extends State<ProfilePage> {
             TargetContent(
               align: ContentAlign.bottom,
               builder: (context, controller) => const CoachMarkContent(
-                title: 'That\'s the tour!',
+                title: "You're all set!",
                 description:
-                    'The tutorial ends here — everything you saw was '
-                    'sample data. You\'re free to explore on your own now.',
+                    """That's the end of the tutorial. Everything shown was sample data. 
+                    You're ready to explore the app and add your own records.""",
                 hint: 'Tap anywhere to finish',
               ),
             ),
@@ -417,8 +417,8 @@ class ProfilePageState extends State<ProfilePage> {
 
                 return _controller.loading.value
                     ? const Center(
-                        child: CircularProgressIndicator(
-                            color: AppColors.primary))
+                        child:
+                            CircularProgressIndicator(color: AppColors.primary))
                     : CustomScrollView(
                         slivers: [
                           SliverToBoxAdapter(
@@ -426,112 +426,116 @@ class ProfilePageState extends State<ProfilePage> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 // ── Header bar ────────────────────────────────────────
-                            Container(
-                              color: AppColors.background,
-                              width: double.infinity,
-                              padding: EdgeInsets.only(
-                                top: MediaQuery.of(context).padding.top + 14,
-                                left: 20,
-                                right: 20,
-                                bottom: 14,
-                              ),
-                              child: Center(
-                                child: Text(
-                                  'Profile',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.textPrimary,
+                                Container(
+                                  color: AppColors.background,
+                                  width: double.infinity,
+                                  padding: EdgeInsets.only(
+                                    top:
+                                        MediaQuery.of(context).padding.top + 14,
+                                    left: 20,
+                                    right: 20,
+                                    bottom: 14,
                                   ),
-                                ),
-                              ),
-                            ),
-
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Center(
-                                    child: Column(
-                                      children: [
-                                        _Avatar(username: username),
-                                        const SizedBox(height: 12),
-                                        Text(
-                                          username ?? '—',
-                                          style: const TextStyle(
-                                            fontSize: 20,
-                                            fontWeight: FontWeight.w700,
-                                            color: AppColors.textPrimary,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          email ?? '',
-                                          style: const TextStyle(
-                                            fontSize: 13,
-                                            color: AppColors.textSecondary,
-                                          ),
-                                        ),
-                                      ],
+                                  child: Center(
+                                    child: Text(
+                                      'Profile',
+                                      style: GoogleFonts.inter(
+                                        fontSize: 17,
+                                        fontWeight: FontWeight.w700,
+                                        color: AppColors.textPrimary,
+                                      ),
                                     ),
                                   ),
+                                ),
 
-                                  const SizedBox(height: 32),
-
-                                  // ── Account info card ────────────────────────────
-                                  _SectionLabel('Account'),
-                                  const SizedBox(height: 8),
-                                  _InfoCard(
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(20, 24, 20, 0),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      _InfoRow(
-                                        icon: Icons.person_outline_rounded,
-                                        label: 'Username',
-                                        value: username ?? '—',
-                                        onTap: _showEditUsernameSheet,
-                                        trailing: const Icon(
-                                          Icons.edit_outlined,
-                                          size: 16,
-                                          color: AppColors.textHint,
+                                      Center(
+                                        child: Column(
+                                          children: [
+                                            _Avatar(username: username),
+                                            const SizedBox(height: 12),
+                                            Text(
+                                              username ?? '—',
+                                              style: const TextStyle(
+                                                fontSize: 20,
+                                                fontWeight: FontWeight.w700,
+                                                color: AppColors.textPrimary,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              email ?? '',
+                                              style: const TextStyle(
+                                                fontSize: 13,
+                                                color: AppColors.textSecondary,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                      const _Divider(),
-                                      _InfoRow(
-                                        icon: Icons.mail_outline_rounded,
-                                        label: 'Email',
-                                        value: email ?? '—',
+
+                                      const SizedBox(height: 32),
+
+                                      // ── Account info card ────────────────────────────
+                                      _SectionLabel('Account'),
+                                      const SizedBox(height: 8),
+                                      _InfoCard(
+                                        children: [
+                                          _InfoRow(
+                                            icon: Icons.person_outline_rounded,
+                                            label: 'Username',
+                                            value: username ?? '—',
+                                            onTap: _showEditUsernameSheet,
+                                            trailing: const Icon(
+                                              Icons.edit_outlined,
+                                              size: 16,
+                                              color: AppColors.textHint,
+                                            ),
+                                          ),
+                                          const _Divider(),
+                                          _InfoRow(
+                                            icon: Icons.mail_outline_rounded,
+                                            label: 'Email',
+                                            value: email ?? '—',
+                                          ),
+                                        ],
                                       ),
+
+                                      const SizedBox(height: 32),
+
+                                      // ── Sign Out button ───────────────────────────────
+                                      _ActionButton(
+                                        label: 'Sign Out',
+                                        onTap: _signOut,
+                                        loading: _controller.signingOut.value,
+                                      ),
+
+                                      const SizedBox(height: 12),
+
+                                      // ── Delete Account button ─────────────────────────
+                                      _ActionButton(
+                                        label: 'Delete Account',
+                                        onTap: _confirmDeleteAccount,
+                                        destructive: true,
+                                        loading:
+                                            _controller.deletingAccount.value,
+                                      ),
+
+                                      const SizedBox(height: 32),
                                     ],
                                   ),
-
-                                  const SizedBox(height: 32),
-
-                                  // ── Sign Out button ───────────────────────────────
-                                  _ActionButton(
-                                    label: 'Sign Out',
-                                    onTap: _signOut,
-                                    loading: _controller.signingOut.value,
-                                  ),
-
-                                  const SizedBox(height: 12),
-
-                                  // ── Delete Account button ─────────────────────────
-                                  _ActionButton(
-                                    label: 'Delete Account',
-                                    onTap: _confirmDeleteAccount,
-                                    destructive: true,
-                                    loading: _controller.deletingAccount.value,
-                                  ),
-
-                                  const SizedBox(height: 32),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
+                          ),
+                        ],
+                      );
               },
             ),
             // Invisible anchor for the tour's ending step — see

@@ -154,10 +154,8 @@ class GroupActivityTabState extends State<GroupActivityTab> {
             TargetContent(
               align: ContentAlign.top,
               builder: (context, controller) => CoachMarkContent(
-                title: 'Add an expense or payment',
-                description:
-                    'Tap here to see everything you can log — let\'s take '
-                    'a look at each option.',
+                title: '',
+                description: 'Record a new expense or payment from here.',
                 hint: 'Tap the button to continue',
               ),
             ),
@@ -234,10 +232,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
               builder: (context, controller) => CoachMarkContent(
                 title: 'Scan a receipt',
                 description:
-                    'Upload Image picks a photo from your gallery; Take a '
-                    'Photo uses your camera right now. Either way, we scan '
-                    'it with AI and pre-fill the amount, items, and tax '
-                    'for you.',
+                    'Upload or take a photo of your receipt. AI will extract the details for you.',
                 hint: 'Tap anywhere to continue',
               ),
             ),
@@ -288,10 +283,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
               align: ContentAlign.top,
               builder: (context, controller) => CoachMarkContent(
                 title: 'Manual Record',
-                description:
-                    'Skip the receipt entirely and fill in an expense — '
-                    'amount, category, and who paid — by hand. Let\'s take '
-                    'a look.',
+                description: "Fill in the expense manually.",
                 hint: 'Tap "Manual Record" to continue',
               ),
             ),
@@ -402,10 +394,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
               align: ContentAlign.top,
               builder: (context, controller) => CoachMarkContent(
                 title: 'Record Payment',
-                description:
-                    'Log a settlement between members, like when someone '
-                    'pays back what they owe, separate from an expense.',
-                hint: 'Tap "Record Payment" to continue',
+                description: "Record a payment transfer between members.",
               ),
             ),
           ],
@@ -487,10 +476,8 @@ class GroupActivityTabState extends State<GroupActivityTab> {
             TargetContent(
               align: ContentAlign.top,
               builder: (context, controller) => CoachMarkContent(
-                title: 'See the full breakdown',
-                description:
-                    'Tap an expense to see who paid, how it was split, '
-                    'and the receipt if one was attached.',
+                title: '',
+                description: 'Tap a record to view the full details.',
                 hint: 'Tap anywhere to continue',
               ),
             ),

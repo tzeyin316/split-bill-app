@@ -85,9 +85,10 @@ class TaxPageState extends State<TaxPage> {
             TargetContent(
               align: ContentAlign.bottom,
               builder: (context, controller) => const CoachMarkContent(
-                title: 'Your relief categories',
-                description: 'Each card is one tax relief category — how much '
-                    'you\'ve claimed against its yearly cap.',
+                title: '',
+                description:
+                    """Each card shows a tax relief category, how much you've claimed, 
+                    and the remaining amount available for the year.""",
                 hint: 'Tap the card to expand it',
               ),
             ),
@@ -137,11 +138,10 @@ class TaxPageState extends State<TaxPage> {
             TargetContent(
               align: ContentAlign.bottom,
               builder: (context, controller) => const CoachMarkContent(
-                title: 'What\'s inside',
+                title: '',
                 description:
-                    'Each row shows the date, description, and amount. '
-                    'The receipt column shows an icon you can tap to view '
-                    'the image, or an X if none was attached.',
+                    """Each row shows an expense claimed under this relief category.\n
+                    Tap the receipt icon to view the image; an X means no receipt was attached.""",
                 hint: 'Tap anywhere to continue',
               ),
             ),
@@ -183,10 +183,9 @@ class TaxPageState extends State<TaxPage> {
             TargetContent(
               align: ContentAlign.top,
               builder: (context, controller) => const CoachMarkContent(
-                title: 'Your running total',
-                description: 'This adds up the claimable amount across every '
-                    'category — the figure to cross-check against your '
-                    'e-Filing submission.',
+                title: 'Your total relief amount',
+                description:
+                    'This shows the total claimable amount from receipts across all relief categories.',
                 hint: 'Tap anywhere to continue',
               ),
             ),
@@ -224,11 +223,10 @@ class TaxPageState extends State<TaxPage> {
             TargetContent(
               align: ContentAlign.bottom,
               builder: (context, controller) => const CoachMarkContent(
-                title: 'Export for e-Filing',
+                title: 'Export your records',
                 description:
-                    'Download everything as a PDF — ready to cross-check '
-                    'against LHDN e-Filing / MyTax.',
-                hint: 'Tap anywhere to finish',
+                    'Tap the file icon to download your tax relief records as a PDF.',
+                hint: 'Tap anywhere to continue',
               ),
             ),
           ],

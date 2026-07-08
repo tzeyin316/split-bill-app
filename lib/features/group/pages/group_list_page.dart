@@ -115,9 +115,7 @@ class GroupListPageState extends State<GroupListPage> {
               builder: (context, controller) => CoachMarkContent(
                 title: 'Welcome to KongsiLah!',
                 description:
-                    'This is a quick tutorial. Everything you see while '
-                    'it runs — including the group you\'ll see shortly — '
-                    'is sample data, not your real groups.',
+                    "Let's take a quick tour of KongsiLah's key features.",
                 hint: 'Tap anywhere to continue',
               ),
             ),
@@ -176,10 +174,8 @@ class GroupListPageState extends State<GroupListPage> {
               builder: (context, controller) => const Padding(
                 padding: EdgeInsets.only(top: 28),
                 child: CoachMarkContent(
-                  title: 'Lost? Come back here',
-                  description:
-                      'Tap this bulb any time to replay this tutorial from '
-                      'the start.',
+                  title: '',
+                  description: 'Tap this bulb anytime to replay the tutorial.',
                   hint: 'Tap anywhere to continue',
                 ),
               ),
@@ -220,10 +216,8 @@ class GroupListPageState extends State<GroupListPage> {
             TargetContent(
               align: ContentAlign.top,
               builder: (context, controller) => CoachMarkContent(
-                title: 'Create or join a group',
-                description:
-                    'Tap the button below to start a new group, or join '
-                    'one using a code shared by a friend.',
+                title: '',
+                description: 'Tap here to create or join a group.',
                 hint: 'Tap the button to continue',
               ),
             ),
@@ -316,9 +310,9 @@ class GroupListPageState extends State<GroupListPage> {
               align: ContentAlign.bottom,
               builder: (context, controller) => CoachMarkContent(
                 title: 'This is a sample group',
-                description: 'Tap it to explore what a real group looks like '
-                    'inside — expenses, activity, analysis, and tax '
-                    'tracking. It\'ll disappear once you\'re done here.',
+                description:
+                    """Take a look inside to explore expenses, activity, analysis, and tax tracking.\n
+                    This sample group will be removed after the tutorial.""",
                 hint: 'Tap the group to continue',
               ),
             ),
@@ -735,8 +729,8 @@ class _AddGroupSheetState extends State<_AddGroupSheet> {
               align: ContentAlign.top,
               builder: (context, controller) => CoachMarkContent(
                 title: 'Starting fresh?',
-                description: 'Create a new group and add everyone you\'re '
-                    'splitting expenses with.',
+                description:
+                    "Create a new group and add the people you're splitting expenses with.",
                 hint: 'Tap anywhere to continue',
               ),
             ),
@@ -781,8 +775,8 @@ class _AddGroupSheetState extends State<_AddGroupSheet> {
               align: ContentAlign.top,
               builder: (context, controller) => CoachMarkContent(
                 title: 'Already in a group?',
-                description: 'Use a code shared by a friend to join a group '
-                    'they\'ve already created.',
+                description:
+                    'Join an existing group using a code shared by a friend.',
                 hint: 'Tap anywhere to continue',
               ),
             ),

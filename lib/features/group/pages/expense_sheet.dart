@@ -841,9 +841,9 @@ class _AddExpensePageState extends State<AddExpensePage> {
           identify: 'basic_info',
           key: _basicInfoKey,
           title: 'The basics',
-          description: 'What it was, when it happened, and which currency '
-              'it was in. Since this one\'s in USD, tap the refresh icon '
-              'next to the rate to auto-fetch today\'s exchange rate.',
+          description:
+              """Enter what the expense was, when it happened, and the currency used.\n
+              Using a foreign currency? Tap the refresh icon to fetch the latest exchange rate.""",
         ),
       ],
       hideSkip: false,
@@ -869,9 +869,8 @@ class _AddExpensePageState extends State<AddExpensePage> {
           identify: 'amount_entry',
           key: _amountEntryKey,
           title: 'Enter the amount',
-          description: 'Add each item for a full breakdown — tap the + to '
-              'add another row — or switch to Enter Subtotal if you just '
-              'want one number.',
+          description:
+              'Record by item (tap + to add more), or switch to Enter Subtotal for a single amount.',
           // Above its focus rather than below — the default bottom
           // placement would land the text on top of the item rows/subtotal
           // field right underneath this section.
@@ -914,9 +913,9 @@ class _AddExpensePageState extends State<AddExpensePage> {
         _tourSection(
           identify: 'tax',
           key: _taxKey,
-          title: 'Add tax',
-          description: 'Add any taxes on the bill — each one applies to the '
-              'subtotal above.',
+          title: 'Add taxes',
+          description:
+              'Add taxes to the bill (tap + to add more). Each one applies to the subtotal above.',
           align: ContentAlign.top,
         ),
       ],
@@ -946,9 +945,9 @@ class _AddExpensePageState extends State<AddExpensePage> {
         _tourSection(
           identify: 'bill_summary',
           key: _billSummaryKey,
-          title: 'Discount, rounding & total',
-          description: 'Apply a discount or rounding adjustment — the '
-              'grand total updates as you go.',
+          title: 'Final adjustments',
+          description:
+              'Apply a discount or rounding adjustment. The grand total updates automatically.',
           align: ContentAlign.top,
         ),
       ],
@@ -974,16 +973,16 @@ class _AddExpensePageState extends State<AddExpensePage> {
         _tourSection(
           identify: 'paid_by_split',
           key: _paidBySplitKey,
-          title: 'Who paid, and how to split',
-          description: 'Pick who paid, then choose equally, by amount, or '
-              'by item.',
+          title: 'Who paid & split',
+          description:
+              'Choose who paid, then split the expense equally, by amount, or by item.',
         ),
         _tourSection(
           identify: 'split_breakdown',
           key: _splitBreakdownKey,
           title: 'Split breakdown',
-          description: 'Each member\'s share shows up here, and always '
-              'adds up to the total.',
+          description:
+              "Each member's share is shown here and always adds up to the total.",
           align: ContentAlign.top,
         ),
       ],
@@ -1010,15 +1009,14 @@ class _AddExpensePageState extends State<AddExpensePage> {
           identify: 'tax_relief',
           key: _taxReliefKey,
           title: 'Malaysian tax relief',
-          description: 'Tag an expense to a relief category and who\'s '
-              'claiming it, and it\'ll show up at tax time.',
+          description:
+              'Tag expenses with relief categories and who is claiming them for easier tax filing.',
         ),
         _tourSection(
           identify: 'receipt',
           key: _receiptKey,
           title: 'Attach a receipt',
-          description: 'Keep the original receipt on hand for this '
-              'expense — handy for tax season too.',
+          description: 'Upload receipts to keep records ready for tax filing.',
         ),
       ],
       hideSkip: false,

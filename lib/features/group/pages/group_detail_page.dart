@@ -282,8 +282,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                 builder: (context, controller) => CoachMarkContent(
                   title: 'Every expense & payment',
                   description:
-                      'The Activity tab lists everything logged in this '
-                      'group — expenses and payments — newest first.',
+                      'See all group expenses and payments in one place.',
                   hint: 'Tap Activity to continue',
                 ),
               ),
@@ -347,9 +346,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                 align: ContentAlign.top,
                 builder: (context, controller) => CoachMarkContent(
                   title: 'See where the money goes',
-                  description:
-                      'The Analysis tab breaks down spending by category, '
-                      'so you can see where the group\'s money is going.',
+                  description: 'View spending breakdowns with charts.',
                   hint: 'Tap Analysis to continue',
                 ),
               ),
@@ -410,9 +407,8 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
               builder: (context, controller) => CoachMarkContent(
                 title: 'More options',
                 description:
-                    'Edit the group, share the invite code, or leave — '
-                    'all from here.',
-                hint: 'Tap anywhere to finish',
+                    'Manage your group, share invite codes or leave the group from here.',
+                hint: 'Tap anywhere to continue',
               ),
             ),
           ],
