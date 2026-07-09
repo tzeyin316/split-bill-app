@@ -353,7 +353,7 @@ class TaxPageState extends State<TaxPage> {
   void _showAboutCard(BuildContext context) {
     showDialog(
       context: context,
-      barrierColor: Colors.black.withOpacity(0.5),
+      barrierColor: Colors.black.withValues(alpha: 0.5),
       builder: (context) => Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.symmetric(horizontal: 28),
@@ -690,7 +690,7 @@ class _AboutInfoRow extends StatelessWidget {
         Container(
           width: 30,
           height: 30,
-          decoration: BoxDecoration(
+          decoration: const BoxDecoration(
             color: AppColors.background,
             shape: BoxShape.circle,
           ),

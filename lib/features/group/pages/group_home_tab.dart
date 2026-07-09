@@ -5,8 +5,6 @@ import '../../../core/theme/app_theme.dart';
 import '../../onboarding/controllers/coach_mark_controller.dart';
 import '../../onboarding/controllers/demo_data_controller.dart';
 import '../../onboarding/widgets/coach_mark_content.dart';
-import '../widgets/payment_form_widgets.dart'
-    show PaymentEditSeed, PaymentFormTemplate;
 import '../../../core/widgets/info_tooltip.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -139,7 +137,7 @@ class GroupHomeTabState extends State<GroupHomeTab> {
           contents: [
             TargetContent(
               align: ContentAlign.bottom,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: 'Your overview at a glance',
                 description:
                     'See your spending, the group total, and your final balance with the group.',
@@ -183,7 +181,7 @@ class GroupHomeTabState extends State<GroupHomeTab> {
           contents: [
             TargetContent(
               align: ContentAlign.top,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: 'Settling up',
                 description:
                     'Tap a balance to view details and mark it as paid once the payment is completed.',
@@ -264,9 +262,11 @@ class GroupHomeTabState extends State<GroupHomeTab> {
         // Notify other tabs immediately so they refresh in parallel
         widget.onDataChanged?.call();
         await _controller.loadBalances(widget.groupId);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Payment recorded')),
-        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Payment recorded')),
+          );
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -369,12 +369,12 @@ class GroupHomeTabState extends State<GroupHomeTab> {
                 )
               else ...[
                 // ── Overview label ───────────────────────────────────────────
-                SliverToBoxAdapter(
+                const SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
+                    padding: EdgeInsets.fromLTRB(20, 16, 20, 10),
                     child: Text(
                       'Overview',
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: AppColors.textSecondary,
@@ -444,12 +444,12 @@ class GroupHomeTabState extends State<GroupHomeTab> {
                 ),
 
                 // ── Debts section ────────────────────────────────────────────
-                SliverToBoxAdapter(
+                const SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 24, 20, 10),
+                    padding: EdgeInsets.fromLTRB(20, 24, 20, 10),
                     child: Text(
                       'Balances',
-                      style: const TextStyle(
+                      style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                           color: AppColors.textSecondary,
@@ -886,7 +886,7 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
           contents: [
             TargetContent(
               align: ContentAlign.top,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: "Settlement summary",
                 description:
                     'It shows who should pay, who should receive, and the amount involved.',
@@ -908,7 +908,7 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
           contents: [
             TargetContent(
               align: ContentAlign.top,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: '',
                 description:
                     'Tap to confirm the payment. It will be recorded and the balance updated automatically.',

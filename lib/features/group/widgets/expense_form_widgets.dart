@@ -848,9 +848,6 @@ class ExpenseTotalsBlock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final discount = double.tryParse(discountCtrl.text) ?? 0;
-    final rounding = double.tryParse(roundingCtrl.text) ?? 0;
-
     // Both modes supply the actual subtotal via itemsSubtotal.
     final displaySubtotal = itemsSubtotal;
 

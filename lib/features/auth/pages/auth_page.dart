@@ -154,8 +154,9 @@ class _RegisterPageState extends State<RegisterPage> {
                   textInputAction: TextInputAction.done,
                   onEditingComplete: _onRegister,
                   validator: (v) {
-                    if (v == null || v.isEmpty)
+                    if (v == null || v.isEmpty) {
                       return 'Please enter a password';
+                    }
                     if (v.length < 6) return 'At least 6 characters required';
                     return null;
                   },
@@ -310,8 +311,9 @@ class _LoginPageState extends State<LoginPage> {
                   textInputAction: TextInputAction.done,
                   onEditingComplete: _onLogin,
                   validator: (v) {
-                    if (v == null || v.isEmpty)
+                    if (v == null || v.isEmpty) {
                       return 'Please enter your password';
+                    }
                     return null;
                   },
                 ),

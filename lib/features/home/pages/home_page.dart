@@ -80,7 +80,7 @@ class HomePageState extends State<HomePage> {
             contents: [
               TargetContent(
                 align: ContentAlign.top,
-                builder: (context, controller) => CoachMarkContent(
+                builder: (context, controller) => const CoachMarkContent(
                   title: 'Tax Relief',
                   description:
                       'The Tax Relief tab shows expenses tagged with relief categories, ready for e-Filing.',
@@ -165,7 +165,7 @@ class HomePageState extends State<HomePage> {
             contents: [
               TargetContent(
                 align: ContentAlign.top,
-                builder: (context, controller) => CoachMarkContent(
+                builder: (context, controller) => const CoachMarkContent(
                   title: 'Your Account',
                   description:
                       'Manage your profile, settings, and preferences from here.',

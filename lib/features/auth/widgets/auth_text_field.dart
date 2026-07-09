@@ -40,7 +40,7 @@ class _AuthTextFieldState extends State<AuthTextField> {
       textInputAction: widget.textInputAction,
       onEditingComplete: widget.onEditingComplete,
       validator: widget.validator,
-      style: TextStyle(
+      style: const TextStyle(
         fontSize: 14,
         color: AppColors.textPrimary,
         fontWeight: FontWeight.w400,

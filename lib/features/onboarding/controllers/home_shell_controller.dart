@@ -5,7 +5,7 @@ import '../../home/pages/home_page.dart';
 /// Navigator pushes away — reach back into the bottom-nav shell to switch
 /// tabs and resume the onboarding tour.
 ///
-/// This is the same GlobalKey<State> hand-off idiom GroupDetailPage already
+/// This is the same `GlobalKey<State>` hand-off idiom GroupDetailPage already
 /// uses for its own three tabs (_homeKey, _activityKey, _analysisKey calling
 /// .showCoachMarkTutorial() on each other), just one level higher up the
 /// tree, where Tax Relief and Profile live as sibling bottom-nav tabs

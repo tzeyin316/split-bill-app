@@ -205,8 +205,9 @@ class ProfilePageState extends State<ProfilePage> {
                               },
                               validator: (v) {
                                 final val = v?.trim() ?? '';
-                                if (val.isEmpty)
+                                if (val.isEmpty) {
                                   return 'Username cannot be empty';
+                                }
                                 if (val.length < 2) {
                                   return 'At least 2 characters required';
                                 }
@@ -235,7 +236,7 @@ class ProfilePageState extends State<ProfilePage> {
                                 child: Row(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Icon(
+                                    const Icon(
                                       Icons.info_outline_rounded,
                                       size: 15,
                                       color: AppColors.error,
@@ -491,7 +492,7 @@ class ProfilePageState extends State<ProfilePage> {
                                       const SizedBox(height: 32),
 
                                       // ── Account info card ────────────────────────────
-                                      _SectionLabel('Account'),
+                                      const _SectionLabel('Account'),
                                       const SizedBox(height: 8),
                                       _InfoCard(
                                         children: [
@@ -635,8 +636,6 @@ class _InfoRow extends StatelessWidget {
   final String value;
   final VoidCallback? onTap;
   final Widget? trailing;
-  final Color iconColor;
-  final Color labelColor;
 
   const _InfoRow({
     required this.icon,
@@ -644,8 +643,6 @@ class _InfoRow extends StatelessWidget {
     required this.value,
     this.onTap,
     this.trailing,
-    this.iconColor = AppColors.textSecondary,
-    this.labelColor = AppColors.textPrimary,
   });
 
   @override
@@ -657,14 +654,14 @@ class _InfoRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
-            Icon(icon, size: 18, color: iconColor),
+            Icon(icon, size: 18, color: AppColors.textPrimary),
             const SizedBox(width: 12),
             Text(
               label,
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w500,
-                color: labelColor,
+                color: AppColors.textPrimary,
               ),
             ),
             const Spacer(),

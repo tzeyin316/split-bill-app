@@ -275,7 +275,7 @@ class _NavArrow extends StatelessWidget {
             size: 22,
             color: enabled
                 ? AppColors.primary
-                : AppColors.textSecondary.withOpacity(0.25)),
+                : AppColors.textSecondary.withValues(alpha: 0.25)),
       ),
     );
   }
@@ -416,7 +416,7 @@ class _ToggleTab extends StatelessWidget {
           boxShadow: selected
               ? [
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.07),
+                    color: Colors.black.withValues(alpha: 0.07),
                     blurRadius: 4,
                     offset: const Offset(0, 1),
                   )
@@ -499,7 +499,7 @@ class _MonthPickerSheetState extends State<_MonthPickerSheet> {
                 icon: const Icon(Icons.chevron_left),
                 color: _year > 2020
                     ? AppColors.textPrimary
-                    : AppColors.textSecondary.withOpacity(0.3),
+                    : AppColors.textSecondary.withValues(alpha: 0.3),
                 onPressed: _year > 2020 ? () => setState(() => _year--) : null,
               ),
               Text('$_year',
@@ -509,7 +509,7 @@ class _MonthPickerSheetState extends State<_MonthPickerSheet> {
                 icon: const Icon(Icons.chevron_right),
                 color: _year < now.year
                     ? AppColors.textPrimary
-                    : AppColors.textSecondary.withOpacity(0.3),
+                    : AppColors.textSecondary.withValues(alpha: 0.3),
                 onPressed:
                     _year < now.year ? () => setState(() => _year++) : null,
               ),
@@ -548,7 +548,7 @@ class _MonthPickerSheetState extends State<_MonthPickerSheet> {
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
                         color: isFuture
-                            ? AppColors.textSecondary.withOpacity(0.35)
+                            ? AppColors.textSecondary.withValues(alpha: 0.35)
                             : isSelected
                                 ? Colors.white
                                 : AppColors.textPrimary,

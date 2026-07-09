@@ -268,7 +268,7 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
           color: Colors.white,
           elevation: 4,
           shadowColor: Colors.black.withValues(alpha: 0.10),
-          shape: RoundedRectangleBorder(
+          shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.zero,
             side: BorderSide(color: AppColors.border, width: 0.6),
           ),
@@ -279,12 +279,12 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
             0,
           ),
           items: [
-            PopupMenuItem<_MenuAction>(
+            const PopupMenuItem<_MenuAction>(
               value: _MenuAction.edit,
               height: 36,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: Row(
-                children: const [
+                children: [
                   Icon(Icons.edit_outlined,
                       size: 16, color: AppColors.textPrimary),
                   SizedBox(width: 10),
@@ -296,7 +296,7 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
                 ],
               ),
             ),
-            PopupMenuItem<_MenuAction>(
+            const PopupMenuItem<_MenuAction>(
               enabled: false,
               height: 1,
               padding: EdgeInsets.zero,
@@ -306,12 +306,12 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
                 color: AppColors.border,
               ),
             ),
-            PopupMenuItem<_MenuAction>(
+            const PopupMenuItem<_MenuAction>(
               value: _MenuAction.delete,
               height: 36,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               child: Row(
-                children: const [
+                children: [
                   Icon(Icons.delete_outline_rounded,
                       size: 16, color: AppColors.textPrimary),
                   SizedBox(width: 10),
@@ -568,24 +568,6 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
                 (i['unit_price'] as num).toDouble());
   }
 
-  double _computeConvertedSubtotal(bool showConverted, ExpenseDetailArgs item) {
-    if (!showConverted) {
-      return _items.fold(
-          0.0,
-          (sum, i) =>
-              sum +
-              (i['quantity'] as num).toInt() *
-                  (i['unit_price'] as num).toDouble());
-    }
-    return _items.fold(
-        0.0,
-        (sum, i) =>
-            sum +
-            (i['quantity'] as num).toInt() *
-                ((i['converted_price'] as num?)?.toDouble() ??
-                    (i['unit_price'] as num).toDouble() * item.exchangeRate));
-  }
-
   String _formatFullDate(DateTime d) =>
       '${kExpenseMonths[d.month - 1]} ${d.day}, ${d.year}';
 
@@ -748,14 +730,10 @@ class _InfoCard extends StatelessWidget {
 class _InfoRow extends StatelessWidget {
   final String label;
   final String value;
-  final bool bold;
-  final Color? valueColor;
 
   const _InfoRow({
     required this.label,
     required this.value,
-    this.bold = false,
-    this.valueColor,
   });
 
   @override
@@ -772,10 +750,10 @@ class _InfoRow extends StatelessWidget {
           Flexible(
             child: Text(value,
                 textAlign: TextAlign.end,
-                style: TextStyle(
+                style: const TextStyle(
                     fontSize: 13,
-                    fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
-                    color: valueColor ?? AppColors.textPrimary)),
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.textPrimary)),
           ),
         ],
       ),

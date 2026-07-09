@@ -19,7 +19,7 @@ Future<void> main() async {
   // Initialise Supabase.
   await Supabase.initialize(
     url: AppConstants.supabaseUrl,
-    anonKey: AppConstants.supabaseAnonKey,
+    publishableKey: AppConstants.supabasePublishableKey,
     // Supabase Flutter SDK persists session natively; our 30-day check is
     // applied on top of that via SessionManager in the router redirect.
   );

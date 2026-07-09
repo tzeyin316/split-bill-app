@@ -123,24 +123,24 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
     final shadows = _expanded
         ? [
             BoxShadow(
-              color: Colors.black.withOpacity(0.10),
+              color: Colors.black.withValues(alpha: 0.10),
               blurRadius: 12,
               offset: const Offset(0, 4),
             ),
             BoxShadow(
-              color: Colors.black.withOpacity(0.06),
+              color: Colors.black.withValues(alpha: 0.06),
               blurRadius: 4,
               offset: const Offset(0, 2),
             ),
           ]
         : [
             BoxShadow(
-              color: Colors.black.withOpacity(0.07),
+              color: Colors.black.withValues(alpha: 0.07),
               blurRadius: 8,
               offset: const Offset(0, 2),
             ),
             BoxShadow(
-              color: Colors.black.withOpacity(0.04),
+              color: Colors.black.withValues(alpha: 0.04),
               blurRadius: 2,
               offset: const Offset(0, 1),
             ),
@@ -210,7 +210,7 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
                       padding: const EdgeInsets.symmetric(
                           horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: _kPillColor.withOpacity(0.10),
+                        color: _kPillColor.withValues(alpha: 0.10),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Row(
@@ -221,7 +221,7 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
                             style: GoogleFonts.inter(
                               fontSize: 10,
                               fontWeight: FontWeight.w500,
-                              color: _kPillColor.withOpacity(0.75),
+                              color: _kPillColor.withValues(alpha: 0.75),
                             ),
                           ),
                           Text(
@@ -243,7 +243,7 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
                       padding: const EdgeInsets.symmetric(
                           horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: _kPillColor.withOpacity(0.10),
+                        color: _kPillColor.withValues(alpha: 0.10),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Row(
@@ -254,7 +254,7 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
                             style: GoogleFonts.inter(
                               fontSize: 10,
                               fontWeight: FontWeight.w500,
-                              color: _kPillColor.withOpacity(0.75),
+                              color: _kPillColor.withValues(alpha: 0.75),
                             ),
                           ),
                           Text(
@@ -442,14 +442,14 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
               child: Row(
                 children: [
                   Icon(Icons.warning_amber_rounded,
-                      size: 11, color: _kOrangeWarn.withOpacity(0.85)),
+                      size: 11, color: _kOrangeWarn.withValues(alpha: 0.85)),
                   const SizedBox(width: 4),
                   Text(
                     'Receipt required',
                     style: GoogleFonts.inter(
                       fontSize: 10,
                       fontWeight: FontWeight.w500,
-                      color: _kOrangeWarn.withOpacity(0.9),
+                      color: _kOrangeWarn.withValues(alpha: 0.9),
                     ),
                   ),
                 ],
@@ -462,9 +462,11 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
 
   Widget _buildReceiptIcon(TaxExpenseRow e) {
     if (e.hasReceipt) {
-      return ValueListenableBuilder<bool>(
-        valueListenable: widget.imagesLoading,
-        builder: (_, loading, __) {
+      return AnimatedBuilder(
+        animation: Listenable.merge(
+            [widget.imagesLoading, TaxController.instance.imageCacheTick]),
+        builder: (_, __) {
+          final loading = widget.imagesLoading.value;
           final cached =
               TaxController.instance.imageCache.containsKey(e.expenseId);
 
@@ -475,7 +477,7 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
               height: 26,
               child: CircularProgressIndicator(
                 strokeWidth: 1.5,
-                color: _kPillColor.withOpacity(0.6),
+                color: _kPillColor.withValues(alpha: 0.6),
               ),
             );
           }
@@ -486,10 +488,11 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
             child: Container(
               padding: const EdgeInsets.all(5),
               decoration: BoxDecoration(
-                color: _kPillColor.withOpacity(0.10),
+                color: _kPillColor.withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(6),
               ),
-              child: Icon(Icons.image_outlined, size: 16, color: _kPillColor),
+              child: const Icon(Icons.image_outlined,
+                  size: 16, color: _kPillColor),
             ),
           );
           // Only ever non-null on the one card + row the tour spotlights.

@@ -60,8 +60,12 @@ class _EditGroupPageState extends State<EditGroupPage> {
   @override
   void dispose() {
     _titleCtrl.dispose();
-    for (final m in _existingMembers) m.ctrl.dispose();
-    for (final c in _newMemberCtrls) c.dispose();
+    for (final m in _existingMembers) {
+      m.ctrl.dispose();
+    }
+    for (final c in _newMemberCtrls) {
+      c.dispose();
+    }
     super.dispose();
   }
 

@@ -130,21 +130,21 @@ class _JoinGroupPageState extends State<JoinGroupPage> {
                   color: AppColors.surface,
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: Column(
+                child: const Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const CircularProgressIndicator(
+                    CircularProgressIndicator(
                         color: AppColors.primary, strokeWidth: 2.5),
-                    const SizedBox(height: 16),
-                    const Text(
+                    SizedBox(height: 16),
+                    Text(
                       'Joining group…',
                       style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: AppColors.textPrimary),
                     ),
-                    const SizedBox(height: 4),
-                    const Text(
+                    SizedBox(height: 4),
+                    Text(
                       'Fetching group data, please wait.',
                       style: TextStyle(
                           fontSize: 12, color: AppColors.textSecondary),
@@ -167,17 +167,17 @@ class _JoinGroupPageState extends State<JoinGroupPage> {
           const SizedBox(height: 12),
 
           // ── Code input ───────────────────────────────────────────────
-          Row(
+          const Row(
             children: [
-              const Text(
+              Text(
                 'Please insert the group code',
                 style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w500,
                     color: AppColors.textSecondary),
               ),
-              const SizedBox(width: 6),
-              const InfoTooltip(
+              SizedBox(width: 6),
+              InfoTooltip(
                 message:
                     'Looking up a group code requires an internet connection.',
               ),

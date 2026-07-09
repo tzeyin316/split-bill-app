@@ -302,7 +302,7 @@ List<String> mainCategoryCodesFor(String capGroup) {
 /// Applies YA 2025 cap rules to [rawTotals] and returns a map of
 /// claimable amounts per category code.
 ///
-/// [rawTotals]  — Map<categoryCode, totalSpent> in the group's base currency.
+/// [rawTotals]  — `Map<categoryCode, totalSpent>` in the group's base currency.
 /// [cap22Tier]  — optional override for relief #22 cap:
 ///               pass 5000 if house price exceeds RM500k up to RM750k.
 Map<String, double> applyReliefCaps(

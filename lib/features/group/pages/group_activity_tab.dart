@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/receipt_scan_api.dart';
@@ -62,8 +61,6 @@ class GroupActivityTab extends StatefulWidget {
 }
 
 class GroupActivityTabState extends State<GroupActivityTab> {
-  final _client = Supabase.instance.client;
-
   bool _loading = true;
   String? _error;
 
@@ -71,9 +68,6 @@ class GroupActivityTabState extends State<GroupActivityTab> {
 
   // member_id → display_name (needed for detail/edit sheets)
   Map<String, String> _memberMap = {};
-  // member_id → user_id
-  Map<String, String> _memberUserMap = {};
-  String? _myMemberId;
 
   _ActivityFilter _activeFilter = _ActivityFilter.all;
 
@@ -89,8 +83,6 @@ class GroupActivityTabState extends State<GroupActivityTab> {
   final _uploadCameraKey = GlobalKey();
   final _manualOptionKey = GlobalKey();
   final _paymentOptionKey = GlobalKey();
-
-  String get _userId => _client.auth.currentUser?.id ?? '';
 
   List<_FeedItem> get _filteredFeed {
     switch (_activeFilter) {
@@ -154,7 +146,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           contents: [
             TargetContent(
               align: ContentAlign.left,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: '',
                 description: 'Record a new expense or payment from here.',
                 hint: 'Tap the button to continue',
@@ -230,7 +222,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           contents: [
             TargetContent(
               align: ContentAlign.top,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: 'Scan a receipt',
                 description:
                     'Upload or take a photo of your receipt. AI will extract the details for you.',
@@ -285,7 +277,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           contents: [
             TargetContent(
               align: ContentAlign.top,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: 'Manual Record',
                 description: "Fill in the expense manually.",
                 hint: 'Tap Manual Record to continue',
@@ -415,7 +407,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           contents: [
             TargetContent(
               align: ContentAlign.top,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: 'Record Payment',
                 description: "Record a payment transfer between members.",
                 hint: 'Tap Record Payment to continue',
@@ -504,7 +496,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           contents: [
             TargetContent(
               align: ContentAlign.top,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: '',
                 description: 'Tap a record to view the full details.',
                 hint: 'Tap anywhere to continue',
@@ -543,13 +535,9 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           await GroupController.instance.getAllMembersByGroup(widget.groupId);
 
       final memberMap = <String, String>{};
-      final memberUserMap = <String, String>{};
-      String? myMemberId;
       for (final m in membersRaw) {
         final mid = m['member_id'] as String;
         memberMap[mid] = (m['display_name'] as String?) ?? 'Unknown';
-        if (m['user_id'] != null) memberUserMap[mid] = m['user_id'] as String;
-        if ((m['user_id'] as String?) == _userId) myMemberId = mid;
       }
 
       // ── Expenses ──────────────────────────────────────────────────────────
@@ -610,8 +598,6 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       if (mounted) {
         setState(() {
           _memberMap = memberMap;
-          _memberUserMap = memberUserMap;
-          _myMemberId = myMemberId;
           _feed = items;
           _loading = false;
         });
@@ -649,7 +635,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
     // Track whether any mutation happened while inside the detail page.
     // onUpdated/onDeleted fire immediately (so home+analysis refresh in bg),
     // but we defer reloading the activity list until the user is back here.
-    bool _changed = false;
+    bool changed = false;
 
     final result = await Navigator.push<dynamic>(
       context,
@@ -660,11 +646,11 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           baseCurrency: widget.baseCurrency,
           memberMap: _memberMap,
           onUpdated: () {
-            _changed = true;
+            changed = true;
             widget.onDataChanged?.call(); // refresh home + analysis in bg
           },
           onDeleted: () {
-            _changed = true;
+            changed = true;
             widget.onDataChanged?.call();
           },
         ),
@@ -672,7 +658,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
     );
 
     // User is back — now reload activity list if anything changed
-    if (_changed && mounted) await _load();
+    if (changed && mounted) await _load();
 
     // If the detail page returned an ExpenseEditRequest, push the edit page.
     if (result is ExpenseEditRequest && mounted) {
@@ -690,7 +676,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
             // those three, which is how the tax page ended up missing
             // edits: the two implementations quietly drifted apart.
             onSaved: _onExpenseSaved,
-            editSeed: (result as ExpenseEditRequest).seed,
+            editSeed: (result).seed,
           ),
         ),
       );
@@ -712,7 +698,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       date: item.date,
     );
 
-    bool _changed = false;
+    bool changed = false;
 
     await Navigator.push(
       context,
@@ -723,17 +709,17 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           baseCurrency: widget.baseCurrency,
           memberMap: _memberMap,
           onUpdated: () {
-            _changed = true;
+            changed = true;
             widget.onDataChanged?.call();
           },
           onDeleted: () {
-            _changed = true;
+            changed = true;
             widget.onDataChanged?.call();
           },
         ),
       ),
     );
-    if (_changed && mounted) await _load();
+    if (changed && mounted) await _load();
   }
 
   // ── Add sheet ────────────────────────────────────────────────────────────────
@@ -1194,7 +1180,6 @@ class _ActivitySegmentedControl extends StatelessWidget {
   final ValueChanged<_ActivityFilter> onChanged;
 
   const _ActivitySegmentedControl({
-    super.key,
     required this.selected,
     required this.onChanged,
   });

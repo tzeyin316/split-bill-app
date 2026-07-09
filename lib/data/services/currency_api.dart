@@ -164,7 +164,4 @@ class CurrencyApi {
     final d = date.day.toString().padLeft(2, '0');
     return '$y-$m-$d';
   }
-
-  static String _truncate(String s, [int max = 400]) =>
-      s.length <= max ? s : '${s.substring(0, max)}…';
 }

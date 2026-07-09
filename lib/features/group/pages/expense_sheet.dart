@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -207,7 +206,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
   // ── Step 2 Validation ───────────────────────────────────────────────────────
   bool _attemptedStep2 = false;
   String? _paidByError;
-  Map<String, String> _itemSumErrors = {};
+  final Map<String, String> _itemSumErrors = {};
 
   // ── Step 1 State ────────────────────────────────────────────────────────────
   final _descCtrl = TextEditingController();
@@ -339,9 +338,15 @@ class _AddExpensePageState extends State<AddExpensePage> {
     _exchangeRateCtrl.dispose();
     _discountCtrl.dispose();
     _roundingCtrl.dispose();
-    for (final r in _items) r.dispose();
-    for (final t in _taxes) t.dispose();
-    for (final s in _splits) s.dispose();
+    for (final r in _items) {
+      r.dispose();
+    }
+    for (final t in _taxes) {
+      t.dispose();
+    }
+    for (final s in _splits) {
+      s.dispose();
+    }
     super.dispose();
   }
 
@@ -578,7 +583,9 @@ class _AddExpensePageState extends State<AddExpensePage> {
     _items[i].dispose();
     setState(() {
       _items.removeAt(i);
-      for (final s in _splits) s.itemAssignments.remove(id);
+      for (final s in _splits) {
+        s.itemAssignments.remove(id);
+      }
     });
   }
 
@@ -682,7 +689,9 @@ class _AddExpensePageState extends State<AddExpensePage> {
     } else if (_splitMethod == 'item' && !_useTotal) {
       double calculatedSubtotalSum = 0;
       Map<String, double> memberItemSubtotals = {};
-      for (final s in _splits) memberItemSubtotals[s.memberId] = 0.0;
+      for (final s in _splits) {
+        memberItemSubtotals[s.memberId] = 0.0;
+      }
       for (final item in _items) {
         final itemPrice = double.tryParse(item.priceCtrl.text) ?? 0.0;
         for (final s in _splits) {
@@ -1115,8 +1124,9 @@ class _AddExpensePageState extends State<AddExpensePage> {
     if (_splitMethod == 'amount') {
       double totalAssigned = 0;
       for (final s in _splits) {
-        if (s.included)
+        if (s.included) {
           totalAssigned += double.tryParse(s.amountCtrl.text) ?? 0;
+        }
       }
       final diff = _grandTotal - totalAssigned;
       if (diff.abs() > 0.02) {
@@ -2036,9 +2046,9 @@ class _AddExpensePageState extends State<AddExpensePage> {
               ],
               if (!_useTotal) ...[
                 ExpenseSectionHeader(label: 'ITEMS', onAdd: _addItem),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                  child: Row(children: const [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Row(children: [
                     Expanded(flex: 4, child: ExpenseColHeader('Item')),
                     SizedBox(width: 4),
                     SizedBox(
@@ -2082,9 +2092,9 @@ class _AddExpensePageState extends State<AddExpensePage> {
             children: [
               ExpenseSectionHeader(label: 'TAXES', onAdd: _addTax),
               if (_taxes.isNotEmpty) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                  child: Row(children: const [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 0, 16, 4),
+                  child: Row(children: [
                     Expanded(flex: 4, child: ExpenseColHeader('Tax Name')),
                     SizedBox(width: 4),
                     Expanded(
@@ -2393,8 +2403,8 @@ class _AddExpensePageState extends State<AddExpensePage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
           child: Text(
             'Assign Items to Members',
             style: TextStyle(
@@ -2615,7 +2625,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
                   child: AbsorbPointer(
                     absorbing: !taxCategoryChosen,
                     child: _members.isEmpty
-                        ? ExpenseTile(
+                        ? const ExpenseTile(
                             child: Text('No members in this group.',
                                 style: TextStyle(
                                     fontSize: 13, color: AppColors.textHint)),

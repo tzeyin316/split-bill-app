@@ -109,11 +109,11 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         0,
       ),
       items: [
-        PopupMenuItem<_GroupMenuAction>(
+        const PopupMenuItem<_GroupMenuAction>(
           value: _GroupMenuAction.edit,
           height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: const Row(
+          padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
             children: [
               Icon(Icons.edit_outlined, size: 16, color: AppColors.textPrimary),
               SizedBox(width: 10),
@@ -125,18 +125,17 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
             ],
           ),
         ),
-        PopupMenuItem<_GroupMenuAction>(
+        const PopupMenuItem<_GroupMenuAction>(
           enabled: false,
           height: 1,
           padding: EdgeInsets.zero,
-          child:
-              const Divider(height: 1, thickness: 0.6, color: AppColors.border),
+          child: Divider(height: 1, thickness: 0.6, color: AppColors.border),
         ),
-        PopupMenuItem<_GroupMenuAction>(
+        const PopupMenuItem<_GroupMenuAction>(
           value: _GroupMenuAction.invite,
           height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: const Row(
+          padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
             children: [
               Icon(Icons.person_add_alt_1_rounded,
                   size: 16, color: AppColors.textPrimary),
@@ -149,18 +148,17 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
             ],
           ),
         ),
-        PopupMenuItem<_GroupMenuAction>(
+        const PopupMenuItem<_GroupMenuAction>(
           enabled: false,
           height: 1,
           padding: EdgeInsets.zero,
-          child:
-              const Divider(height: 1, thickness: 0.6, color: AppColors.border),
+          child: Divider(height: 1, thickness: 0.6, color: AppColors.border),
         ),
-        PopupMenuItem<_GroupMenuAction>(
+        const PopupMenuItem<_GroupMenuAction>(
           value: _GroupMenuAction.leave,
           height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: const Row(
+          padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
             children: [
               Icon(Icons.exit_to_app_rounded,
                   size: 16, color: AppColors.textPrimary),
@@ -232,7 +230,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
   Future<void> _confirmLeaveGroup() async {
     final confirmed = await ConfirmDeleteDialog.show(
       context,
-      title: 'Leave "${_groupName}"?',
+      title: 'Leave "$_groupName"?',
       message:
           'You will no longer be able to view or add expenses in this group.',
       confirmLabel: 'Leave',
@@ -279,7 +277,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
             contents: [
               TargetContent(
                 align: ContentAlign.top,
-                builder: (context, controller) => CoachMarkContent(
+                builder: (context, controller) => const CoachMarkContent(
                   title: 'Every expense & payment',
                   description:
                       'See all group expenses and payments in one place.',
@@ -344,7 +342,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
             contents: [
               TargetContent(
                 align: ContentAlign.top,
-                builder: (context, controller) => CoachMarkContent(
+                builder: (context, controller) => const CoachMarkContent(
                   title: 'See where the money goes',
                   description: 'View spending breakdowns with charts.',
                   hint: 'Tap Analysis to continue',
@@ -404,7 +402,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
           contents: [
             TargetContent(
               align: ContentAlign.bottom,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: 'More options',
                 description:
                     'Manage your group, share invite codes or leave the group from here.',
@@ -492,7 +490,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
   Widget build(BuildContext context) {
     return PopScope(
       canPop: true,
-      onPopInvoked: (didPop) {
+      onPopInvokedWithResult: (didPop, result) {
         if (_tourContinuing) return;
         if (widget.groupId == DemoDataController.demoGroupId) {
           DemoDataController.instance.end();

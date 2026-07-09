@@ -105,7 +105,7 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
           contents: [
             TargetContent(
               align: ContentAlign.bottom,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: 'Group vs My Share',
                 description:
                     "Group shows everyone's spending combined, while My Share shows only your portion.",
@@ -159,7 +159,7 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
               // it sits lower/closer to the chart while still leaving some
               // clearance from the top of the page.
               padding: const EdgeInsets.fromLTRB(20, 80, 8, 0),
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: 'Spending by category',
                 description:
                     'View spending across categories with the exact amounts listed below.',
@@ -234,7 +234,7 @@ class GroupAnalysisTabState extends State<GroupAnalysisTab>
                             borderRadius: BorderRadius.circular(14),
                             boxShadow: [
                               BoxShadow(
-                                color: Colors.black.withOpacity(0.04),
+                                color: Colors.black.withValues(alpha: 0.04),
                                 blurRadius: 6,
                                 offset: const Offset(0, 2),
                               ),
@@ -278,7 +278,7 @@ class _EmptyState extends StatelessWidget {
             Icon(
               Icons.bar_chart_rounded,
               size: 52,
-              color: AppColors.textSecondary.withOpacity(0.35),
+              color: AppColors.textSecondary.withValues(alpha: 0.35),
             ),
             const SizedBox(height: 12),
             const Text(

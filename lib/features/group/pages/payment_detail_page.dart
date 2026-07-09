@@ -145,7 +145,7 @@ class _PaymentDetailPageState extends State<PaymentDetailPage> {
           color: Colors.white,
           elevation: 4,
           shadowColor: Colors.black.withValues(alpha: 0.10),
-          shape: RoundedRectangleBorder(
+          shape: const RoundedRectangleBorder(
             borderRadius: BorderRadius.zero,
             side: BorderSide(color: AppColors.border, width: 0.6),
           ),
@@ -156,11 +156,11 @@ class _PaymentDetailPageState extends State<PaymentDetailPage> {
             0,
           ),
           items: [
-            PopupMenuItem<_MenuAction>(
+            const PopupMenuItem<_MenuAction>(
               value: _MenuAction.edit,
               height: 36,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              child: const Row(
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
                 children: [
                   Icon(Icons.edit_outlined,
                       size: 16, color: AppColors.textPrimary),
@@ -173,7 +173,7 @@ class _PaymentDetailPageState extends State<PaymentDetailPage> {
                 ],
               ),
             ),
-            PopupMenuItem<_MenuAction>(
+            const PopupMenuItem<_MenuAction>(
               enabled: false,
               height: 1,
               padding: EdgeInsets.zero,
@@ -183,11 +183,11 @@ class _PaymentDetailPageState extends State<PaymentDetailPage> {
                 color: AppColors.border,
               ),
             ),
-            PopupMenuItem<_MenuAction>(
+            const PopupMenuItem<_MenuAction>(
               value: _MenuAction.delete,
               height: 36,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              child: const Row(
+              padding: EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
                 children: [
                   Icon(Icons.delete_outline_rounded,
                       size: 16, color: AppColors.textPrimary),
@@ -530,14 +530,10 @@ class _InfoCard extends StatelessWidget {
 class _InfoRow extends StatelessWidget {
   final String label;
   final String value;
-  final bool bold;
-  final Color? valueColor;
 
   const _InfoRow({
     required this.label,
     required this.value,
-    this.bold = false,
-    this.valueColor,
   });
 
   @override
@@ -555,10 +551,10 @@ class _InfoRow extends StatelessWidget {
             child: Text(
               value,
               textAlign: TextAlign.end,
-              style: TextStyle(
+              style: const TextStyle(
                   fontSize: 13,
-                  fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
-                  color: valueColor ?? AppColors.textPrimary),
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.textPrimary),
             ),
           ),
         ],

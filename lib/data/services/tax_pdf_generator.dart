@@ -124,7 +124,7 @@ class TaxPdfGenerator {
 
     // Column header
     rows.add(pw.TableRow(
-      decoration: pw.BoxDecoration(
+      decoration: const pw.BoxDecoration(
         color: _lightGrey,
         border: pw.Border(bottom: pw.BorderSide(color: _midGrey, width: 0.5)),
       ),
@@ -192,7 +192,7 @@ class TaxPdfGenerator {
         final rawAmt = byCode[code]!.fold(0.0, (s, e) => s + e.myrAmount);
         final isCapped = rawAmt > claimableAmt + 0.005;
         final cappedNote =
-            isCapped ? '  (capped at ' + _fmtLimit(claimableAmt) + ')' : '';
+            isCapped ? '  (capped at ${_fmtLimit(claimableAmt)})' : '';
 
         rows.add(pw.TableRow(
           decoration: groupTopBorder,
@@ -201,7 +201,7 @@ class TaxPdfGenerator {
               padding:
                   const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
               child: pw.Text(
-                _headerCode(group) + ' - ' + group.label + cappedNote,
+                '${_headerCode(group)} - ${group.label}$cappedNote',
                 style: pw.TextStyle(
                     fontWeight: pw.FontWeight.bold,
                     fontSize: 9,
@@ -214,7 +214,7 @@ class TaxPdfGenerator {
               child: pw.Text(
                 _fmt(rawAmt),
                 textAlign: pw.TextAlign.right,
-                style: pw.TextStyle(fontSize: 9, color: _textSecondary),
+                style: const pw.TextStyle(fontSize: 9, color: _textSecondary),
               ),
             ),
             pw.Padding(
@@ -241,7 +241,7 @@ class TaxPdfGenerator {
           pw.Padding(
             padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
             child: pw.Text(
-              _headerCode(group) + ' - ' + group.label,
+              '${_headerCode(group)} - ${group.label}',
               style: pw.TextStyle(
                   fontWeight: pw.FontWeight.bold,
                   fontSize: 9,
@@ -266,7 +266,7 @@ class TaxPdfGenerator {
             code;
 
         final cappedNote = isCapped
-            ? '  (capped at ' + _fmtLimit(claimableSubTotal) + ')'
+            ? '  (capped at ${_fmtLimit(claimableSubTotal)})'
             : '';
 
         rows.add(pw.TableRow(
@@ -276,8 +276,8 @@ class TaxPdfGenerator {
               padding: const pw.EdgeInsets.only(
                   left: 20, right: 8, top: 3, bottom: 3),
               child: pw.Text(
-                code + ' - ' + label + cappedNote,
-                style: pw.TextStyle(fontSize: 8, color: _textSecondary),
+                '$code - $label$cappedNote',
+                style: const pw.TextStyle(fontSize: 8, color: _textSecondary),
               ),
             ),
             pw.Padding(
@@ -286,7 +286,7 @@ class TaxPdfGenerator {
               child: pw.Text(
                 _fmt(rawSubTotal),
                 textAlign: pw.TextAlign.right,
-                style: pw.TextStyle(fontSize: 8, color: _textSecondary),
+                style: const pw.TextStyle(fontSize: 8, color: _textSecondary),
               ),
             ),
             pw.Padding(
@@ -353,7 +353,7 @@ class TaxPdfGenerator {
         1: pw.FlexColumnWidth(1.5),
         2: pw.FlexColumnWidth(1.5),
       },
-      border: pw.TableBorder(
+      border: const pw.TableBorder(
         bottom: pw.BorderSide(color: _midGrey, width: 0.5),
         horizontalInside: pw.BorderSide.none,
         verticalInside: pw.BorderSide.none,
@@ -383,14 +383,14 @@ class TaxPdfGenerator {
     // ── Page title ───────────────────────────────────────────────────────────
     content.add(pw.Text(
       'Category Expense Details',
-      style: pw.TextStyle(fontSize: 9, color: _grey),
+      style: const pw.TextStyle(fontSize: 9, color: _grey),
     ));
     content.add(pw.SizedBox(height: 4));
 
     // ── Group title ──────────────────────────────────────────────────────────
     content.add(pw.Container(
       padding: const pw.EdgeInsets.only(bottom: 8),
-      decoration: pw.BoxDecoration(
+      decoration: const pw.BoxDecoration(
           border: pw.Border(bottom: pw.BorderSide(color: _divider, width: 1))),
       child: pw.Text(
         '${_headerCode(group)} - ${group.label}',
@@ -439,7 +439,7 @@ class TaxPdfGenerator {
     if (receiptExpenses.isNotEmpty) {
       content.add(pw.Container(
         padding: const pw.EdgeInsets.only(bottom: 6),
-        decoration: pw.BoxDecoration(
+        decoration: const pw.BoxDecoration(
             border:
                 pw.Border(bottom: pw.BorderSide(color: _divider, width: 0.5))),
         child: pw.Text('Receipts',
@@ -513,7 +513,7 @@ class TaxPdfGenerator {
                   color: _textSecondary)),
           if (subCap != null)
             pw.Text('Cap: RM ${_fmtLimit(subCap)}',
-                style: pw.TextStyle(fontSize: 8, color: _grey)),
+                style: const pw.TextStyle(fontSize: 8, color: _grey)),
         ],
       ),
     );
@@ -560,7 +560,7 @@ class TaxPdfGenerator {
     // ── Data rows ────────────────────────────────────────────────────────────
     for (final e in expenses) {
       rows.add(pw.Container(
-        decoration: pw.BoxDecoration(
+        decoration: const pw.BoxDecoration(
             border:
                 pw.Border(bottom: pw.BorderSide(color: _divider, width: 0.5))),
         child: pw.Row(
@@ -571,7 +571,7 @@ class TaxPdfGenerator {
               child: pw.Padding(
                 padding: rowPadV,
                 child: pw.Text(_fmtDateFull(e.date),
-                    style: pw.TextStyle(fontSize: 8, color: _textSecondary)),
+                    style: const pw.TextStyle(fontSize: 8, color: _textSecondary)),
               ),
             ),
             pw.Expanded(
@@ -581,7 +581,7 @@ class TaxPdfGenerator {
                 child: pw.Text(
                   e.description,
                   // no maxLines limit — show full description
-                  style: pw.TextStyle(fontSize: 8, color: _textPrimary),
+                  style: const pw.TextStyle(fontSize: 8, color: _textPrimary),
                 ),
               ),
             ),
@@ -649,7 +649,7 @@ class TaxPdfGenerator {
                       color: _textPrimary)),
               pw.SizedBox(height: 3),
               pw.Text('Generated $dateStr',
-                  style: pw.TextStyle(fontSize: 9, color: _grey)),
+                  style: const pw.TextStyle(fontSize: 9, color: _grey)),
             ],
           ),
         ),
@@ -664,7 +664,7 @@ class TaxPdfGenerator {
                       color: _textPrimary)),
             if (userEmail.isNotEmpty)
               pw.Text(userEmail,
-                  style: pw.TextStyle(fontSize: 9, color: _textSecondary)),
+                  style: const pw.TextStyle(fontSize: 9, color: _textSecondary)),
           ],
         ),
       ],
@@ -674,9 +674,9 @@ class TaxPdfGenerator {
   static pw.Widget _disclaimer(int year) {
     return pw.Container(
       padding: const pw.EdgeInsets.all(10),
-      decoration: pw.BoxDecoration(
+      decoration: const pw.BoxDecoration(
         color: _lightGrey,
-        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(4)),
+        borderRadius: pw.BorderRadius.all(pw.Radius.circular(4)),
       ),
       child: pw.Text(
         '* Amount shown is the capped claimable portion. '
@@ -684,7 +684,7 @@ class TaxPdfGenerator {
         'transaction date. Claimable amounts are estimates based on '
         'YA $year caps. Verify all figures in e-Filing / MyTax '
         'before submitting your tax return.',
-        style: pw.TextStyle(fontSize: 7, color: _grey),
+        style: const pw.TextStyle(fontSize: 7, color: _grey),
       ),
     );
   }

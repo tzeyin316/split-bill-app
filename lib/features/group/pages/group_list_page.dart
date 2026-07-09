@@ -112,7 +112,7 @@ class GroupListPageState extends State<GroupListPage> {
           contents: [
             TargetContent(
               align: ContentAlign.bottom,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: 'Welcome to KongsiLah!',
                 description:
                     "Let's take a quick tour of KongsiLah's key features.",
@@ -215,7 +215,7 @@ class GroupListPageState extends State<GroupListPage> {
           contents: [
             TargetContent(
               align: ContentAlign.left,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: '',
                 description: 'Tap here to create or join a group.',
                 hint: 'Tap the button to continue',
@@ -308,7 +308,7 @@ class GroupListPageState extends State<GroupListPage> {
           contents: [
             TargetContent(
               align: ContentAlign.bottom,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: 'This is a sample group',
                 description:
                     """Take a look inside to explore expenses, activity, analysis, and tax tracking. This sample group will be removed after the tutorial.""",
@@ -726,7 +726,7 @@ class _AddGroupSheetState extends State<_AddGroupSheet> {
           contents: [
             TargetContent(
               align: ContentAlign.top,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: 'Starting fresh?',
                 description:
                     "Create a new group and add the people you're splitting expenses with.",
@@ -772,7 +772,7 @@ class _AddGroupSheetState extends State<_AddGroupSheet> {
           contents: [
             TargetContent(
               align: ContentAlign.top,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: 'Already in a group?',
                 description:
                     'Join an existing group using a code shared by a friend.',

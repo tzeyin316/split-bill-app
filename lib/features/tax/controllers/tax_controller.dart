@@ -1,7 +1,6 @@
 // tax_controller.dart
 
 import 'dart:io';
-import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
@@ -33,6 +32,13 @@ class TaxController {
   /// expenseId → raw image bytes. Populated in background after cards render.
   /// Used by both the receipt viewer (Image.memory) and PDF generator.
   final Map<String, Uint8List> imageCache = {};
+
+  /// Bumped each time a new image lands in [imageCache]. Widgets that need
+  /// to redraw as individual receipts arrive (e.g. a receipt icon flipping
+  /// from placeholder to thumbnail) should listen here instead of
+  /// [imagesLoading], which only reflects the overall batch in-flight
+  /// state and doesn't change per image.
+  final ValueNotifier<int> imageCacheTick = ValueNotifier(0);
 
   // ── Demo load (onboarding tour) ─────────────────────────────────────────
   //
@@ -121,7 +127,7 @@ class TaxController {
     if (bytes != null) {
       imageCache[e.expenseId] = bytes;
       // Notify listeners so receipt icons update
-      imagesLoading.notifyListeners();
+      imageCacheTick.value++;
     }
   }
 

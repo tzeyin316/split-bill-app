@@ -54,7 +54,9 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
   @override
   void dispose() {
     _titleCtrl.dispose();
-    for (final c in _memberCtrls) c.dispose();
+    for (final c in _memberCtrls) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -174,11 +176,11 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
                   const SizedBox(height: 24),
 
                   // ── Currency ─────────────────────────────────────────────────
-                  Row(
+                  const Row(
                     children: [
-                      const _Label('Currency'),
-                      const SizedBox(width: 6),
-                      const InfoTooltip(
+                      _Label('Currency'),
+                      SizedBox(width: 6),
+                      InfoTooltip(
                         message:
                             'Expenses paid in other currencies are converted '
                             'to this one for splitting and reports.',

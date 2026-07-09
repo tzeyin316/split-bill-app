@@ -386,7 +386,7 @@ class _AddPaymentPageState extends State<AddPaymentPage> {
           contents: [
             TargetContent(
               align: ContentAlign.bottom,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: 'Basic Information',
                 description:
                     'Enter the payment date and an optional description.',
@@ -428,7 +428,7 @@ class _AddPaymentPageState extends State<AddPaymentPage> {
           contents: [
             TargetContent(
               align: ContentAlign.bottom,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: 'From → To',
                 description: 'Select who paid and who received the payment.',
                 hint: 'Tap anywhere to continue',
@@ -469,7 +469,7 @@ class _AddPaymentPageState extends State<AddPaymentPage> {
           contents: [
             TargetContent(
               align: ContentAlign.top,
-              builder: (context, controller) => CoachMarkContent(
+              builder: (context, controller) => const CoachMarkContent(
                 title: 'Amount & Currency',
                 description:
                     """Enter the amount and currency. If it differs from the group currency, enter the exchange rate manually or tap the refresh icon to fetch it automatically.""",
