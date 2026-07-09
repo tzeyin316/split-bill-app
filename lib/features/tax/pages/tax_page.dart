@@ -85,7 +85,7 @@ class TaxPageState extends State<TaxPage> {
             TargetContent(
               align: ContentAlign.bottom,
               builder: (context, controller) => const CoachMarkContent(
-                title: '',
+                title: 'Tax Relief Categories',
                 description:
                     """Each card shows a tax relief category, how much you've claimed, and the remaining amount available for the year.""",
                 hint: 'Tap the card to expand it',
@@ -137,7 +137,7 @@ class TaxPageState extends State<TaxPage> {
             TargetContent(
               align: ContentAlign.bottom,
               builder: (context, controller) => const CoachMarkContent(
-                title: '',
+                title: 'Claimed Expenses',
                 description:
                     """Each row shows an expense claimed under this relief category.\n\nTap the receipt icon to view the image; an X means no receipt was attached.""",
                 hint: 'Tap anywhere to continue',
@@ -153,7 +153,12 @@ class TaxPageState extends State<TaxPage> {
       focusAnimationDuration: const Duration(milliseconds: 700),
       unFocusAnimationDuration: const Duration(milliseconds: 700),
       pulseEnable: false,
-      onFinish: () => _showTotalClaimableStep(),
+      onFinish: () {
+        // Close the card back before advancing so it doesn't stay expanded
+        // for the rest of the tour.
+        setState(() => _tutorialExpandFirst = false);
+        _showTotalClaimableStep();
+      },
       onSkip: () {
         _endTutorial();
         return true;
@@ -216,7 +221,7 @@ class TaxPageState extends State<TaxPage> {
           radius: 22,
           paddingFocus: 4,
           enableOverlayTab: true,
-          enableTargetTab: false,
+          enableTargetTab: true,
           contents: [
             TargetContent(
               align: ContentAlign.bottom,
@@ -261,6 +266,21 @@ class TaxPageState extends State<TaxPage> {
     _load();
   }
 
+  /// Public hook for HomePageState.endTour() — the single funnel every
+  /// tour ending (Profile's finish step and the nav-spotlight Skips alike)
+  /// now runs through. The happy path deliberately leaves the demo data
+  /// showing here when it hands off to Profile (its Tax steps ended with
+  /// the tour still running), and since this page lives in HomePage's
+  /// IndexedStack its initState never re-runs — so without this call,
+  /// TaxController would keep holding the demo groups indefinitely.
+  /// Must be called AFTER DemoDataController.end(), or _load() takes the
+  /// demo branch again. Safe/idempotent if the Tax leg never ran.
+  void resetAfterTour() {
+    if (!mounted) return;
+    setState(() => _tutorialExpandFirst = false);
+    _load();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -280,7 +300,7 @@ class TaxPageState extends State<TaxPage> {
       padding: EdgeInsets.only(
         top: MediaQuery.of(context).padding.top,
         left: 20,
-        right: 4,
+        right: 16,
       ),
       height: MediaQuery.of(context).padding.top + kToolbarHeight,
       child: Row(
@@ -299,17 +319,127 @@ class TaxPageState extends State<TaxPage> {
           GestureDetector(
             key: _exportKey,
             onTap: () => TaxExportService.export(context),
-            child: SizedBox(
+            child: const SizedBox(
               width: 36,
               height: 36,
               child: Icon(
                 Icons.upload_file_rounded,
-                size: 18,
+                size: 20,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          // Info icon — explains what this page is about
+          GestureDetector(
+            onTap: () => _showAboutCard(context),
+            child: const SizedBox(
+              width: 36,
+              height: 36,
+              child: Icon(
+                Icons.info_outline_rounded,
+                size: 20,
                 color: AppColors.textSecondary,
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  // ── About card — explains what this page is about ──────────────────────────
+
+  void _showAboutCard(BuildContext context) {
+    showDialog(
+      context: context,
+      barrierColor: Colors.black.withOpacity(0.5),
+      builder: (context) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Text(
+                      'About Tax Relief',
+                      style: GoogleFonts.inter(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () => Navigator.of(context).pop(),
+                    child: const Icon(
+                      Icons.close_rounded,
+                      size: 20,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              const _AboutInfoRow(
+                icon: Icons.pie_chart_outline_rounded,
+                title: 'Grouped by category',
+                description:
+                    "See how much you've claimed against each category's "
+                    'yearly limit.',
+              ),
+              const SizedBox(height: 14),
+              const _AboutInfoRow(
+                icon: Icons.sell_outlined,
+                title: 'Tag as you go',
+                description:
+                    'Tag an expense with a relief category when adding or '
+                    'editing it — it shows up here automatically.',
+              ),
+              const SizedBox(height: 14),
+              const _AboutInfoRow(
+                icon: Icons.upload_file_rounded,
+                title: 'Export anytime',
+                description:
+                    'Tap the export icon to download your records as a PDF '
+                    'for filing.',
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                height: 44,
+                child: ElevatedButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _kOrange,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: Text(
+                    'Got it',
+                    style: GoogleFonts.inter(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -459,26 +589,6 @@ class TaxPageState extends State<TaxPage> {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  Tooltip(
-                    message:
-                        'All amounts in MYR.\nVerify totals in e-Filing / MyTax before declaring.',
-                    triggerMode: TooltipTriggerMode.tap,
-                    preferBelow: false,
-                    showDuration: const Duration(seconds: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF2D2D2D),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    textStyle:
-                        GoogleFonts.inter(fontSize: 12, color: Colors.white),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    child: const Icon(
-                      Icons.info_outline_rounded,
-                      size: 16,
-                      color: AppColors.textSecondary,
-                    ),
-                  ),
                 ],
               ),
               Text(
@@ -555,6 +665,63 @@ class TaxPageState extends State<TaxPage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+// ── About card info row ─────────────────────────────────────────────────────
+
+class _AboutInfoRow extends StatelessWidget {
+  const _AboutInfoRow({
+    required this.icon,
+    required this.title,
+    required this.description,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Container(
+          width: 30,
+          height: 30,
+          decoration: BoxDecoration(
+            color: AppColors.background,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, size: 15, color: AppColors.textSecondary),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: GoogleFonts.inter(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                description,
+                style: GoogleFonts.inter(
+                  fontSize: 12.5,
+                  color: AppColors.textSecondary,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

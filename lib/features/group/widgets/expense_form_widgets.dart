@@ -136,16 +136,26 @@ class ExpenseSplitMember {
 
 // ── Layout Atoms ──────────────────────────────────────────────────────────────
 
-/// Field label with an optional sub-hint in the same row.
+/// Field label with an optional sub-hint and an optional trailing widget
+/// (e.g. an info tooltip) in the same row.
+///
+/// [trailing] is rendered inside this widget's own [Row], sharing the same
+/// alignment context as the label text. Don't wrap [ExpenseFieldLabel] in an
+/// outer `Row` alongside a sibling icon to achieve the same effect — the
+/// icon would center against this widget's whole padded box (whose padding
+/// is asymmetric, top: 14 / bottom: 5) rather than against the text
+/// baseline, throwing off vertical alignment. Use [trailing] instead.
 class ExpenseFieldLabel extends StatelessWidget {
   final String text;
   final String? hint;
-  const ExpenseFieldLabel(this.text, {this.hint, super.key});
+  final Widget? trailing;
+  const ExpenseFieldLabel(this.text, {this.hint, this.trailing, super.key});
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 5),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               text,
@@ -165,6 +175,7 @@ class ExpenseFieldLabel extends StatelessWidget {
                     color: AppColors.textSecondary),
               ),
             ],
+            if (trailing != null) trailing!,
           ],
         ),
       );

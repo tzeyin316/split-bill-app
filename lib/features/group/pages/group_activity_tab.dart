@@ -18,6 +18,7 @@ import 'expense_sheet.dart';
 import 'expense_detail_page.dart';
 import 'payment_sheet.dart';
 import '../widgets/expense_form_widgets.dart';
+import '../../../core/widgets/info_tooltip.dart';
 import 'payment_detail_page.dart' show PaymentDetailPage, PaymentDetailArgs;
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -265,7 +266,10 @@ class GroupActivityTabState extends State<GroupActivityTab> {
   void _showManualOptionCoachMark() {
     if (!mounted) return;
 
-    TutorialCoachMark(
+    // Held in a variable (not constructed inline) so onClickTarget below
+    // can call finish() on it — see the comment there for why.
+    late TutorialCoachMark tutorial;
+    tutorial = TutorialCoachMark(
       targets: [
         TargetFocus(
           identify: 'sheet_manual',
@@ -284,7 +288,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
               builder: (context, controller) => CoachMarkContent(
                 title: 'Manual Record',
                 description: "Fill in the expense manually.",
-                hint: 'Tap "Manual Record" to continue',
+                hint: 'Tap Manual Record to continue',
               ),
             ),
           ],
@@ -307,6 +311,21 @@ class GroupActivityTabState extends State<GroupActivityTab> {
         // bug — the pop needs deferring too.
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
+          // Remove this coach mark's overlay BEFORE popping the sheet that
+          // contains its own target. After a target tap the package keeps
+          // the overlay alive for the whole unFocusAnimationDuration
+          // (700ms), rebuilding every frame — and each rebuild of its
+          // _buildContents() re-measures the target's GlobalKey. The
+          // sheet's exit (~250ms) unmounts _manualOptionKey well inside
+          // that window, getTargetCurrent() throws
+          // NotFoundTargetException, and the package's handler for that
+          // during build is skip() — firing onSkip → _endTourEarly() as
+          // if the user tapped Skip Tutorial, tearing the whole tour down
+          // to Group List. finish() detaches the overlay now, so nothing
+          // is left alive to re-measure the dying key. (finish() also
+          // invokes onFinish — deliberately not set on this instance, so
+          // don't add one without revisiting this.)
+          tutorial.finish();
           Navigator.pop(context); // close the add sheet
           Navigator.push(
             context,
@@ -328,7 +347,8 @@ class GroupActivityTabState extends State<GroupActivityTab> {
         _endTourEarly();
         return true;
       },
-    ).show(context: context);
+    );
+    tutorial.show(context: context);
   }
 
   /// Called once AddExpensePage's own tourMode walkthrough finishes and
@@ -376,7 +396,10 @@ class GroupActivityTabState extends State<GroupActivityTab> {
   void _showPaymentOptionCoachMark() {
     if (!mounted) return;
 
-    TutorialCoachMark(
+    // Same variable-held pattern as _showManualOptionCoachMark — see the
+    // finish() comment in its onClickTarget.
+    late TutorialCoachMark tutorial;
+    tutorial = TutorialCoachMark(
       targets: [
         TargetFocus(
           identify: 'sheet_payment',
@@ -395,6 +418,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
               builder: (context, controller) => CoachMarkContent(
                 title: 'Record Payment',
                 description: "Record a payment transfer between members.",
+                hint: 'Tap Record Payment to continue',
               ),
             ),
           ],
@@ -409,13 +433,17 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       pulseEnable: false,
       onClickTarget: (target) {
         if (target.identify != 'sheet_payment') return;
-        // Same fix as Manual Record above — pop and push both deferred
-        // together, since popping synchronously here (still inside
-        // TutorialCoachMarkWidget's own build) is what was crashing and
-        // knocking the tour back to Group List instead of into the
-        // payment sheet.
+        // Same two fixes as Manual Record above: pop and push both
+        // deferred past this frame (popping synchronously here, still
+        // inside TutorialCoachMarkWidget's own build, crashes), and
+        // finish() called first so this coach mark's overlay is gone
+        // before the sheet holding _paymentOptionKey unmounts — otherwise
+        // the still-animating overlay re-measures the dead key,
+        // NotFoundTargetException fires the package's skip() → onSkip →
+        // _endTourEarly(), dropping the whole tour back to Group List.
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
+          tutorial.finish();
           Navigator.pop(context); // close the add sheet
           Navigator.push(
             context,
@@ -440,7 +468,8 @@ class GroupActivityTabState extends State<GroupActivityTab> {
         _endTourEarly();
         return true;
       },
-    ).show(context: context);
+    );
+    tutorial.show(context: context);
   }
 
   // ── Tour: point out the first expense card ────────────────────────────────
@@ -1559,12 +1588,23 @@ class _AddSheet extends StatelessWidget {
           // Section label
           const Padding(
             padding: EdgeInsets.fromLTRB(20, 12, 20, 4),
-            child: Text('Add Expense',
-                style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
-                    letterSpacing: 0.4)),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Add Expense',
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary,
+                        letterSpacing: 0.4)),
+                SizedBox(width: 6),
+                InfoTooltip(
+                  iconSize: 13,
+                  message:
+                      'Upload or capture your receipt, AI will extract the details for you.',
+                ),
+              ],
+            ),
           ),
           KeyedSubtree(
             key: uploadCameraKey,

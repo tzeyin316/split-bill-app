@@ -233,6 +233,11 @@ class LocalDatabase {
       )
     ''');
 
+    // ── notification ───────────────────────────────────────────────────────
+    // Removed — the Remind feature sends email directly (via EmailJS,
+    // through the send-debt-reminder edge function) instead of writing a
+    // notification row. See supabase/sql/drop_notification.sql.
+
     // ── currency_rate_cache ────────────────────────────────────────────────
     // Local-only. Not in Supabase. Stores the last successfully fetched BNM
     // rate per (currency_code, base_currency, date) so an offline expense can
@@ -478,8 +483,8 @@ class LocalDatabase {
   /// drained by getPendingDeletes instead.
   Future<List<Map<String, dynamic>>> getUnsynced(String table) async {
     final db = await database;
-    return db.query(_q(table),
-        where: 'sync_status = ?', whereArgs: [statusPending]);
+    return db
+        .query(_q(table), where: 'sync_status = ?', whereArgs: [statusPending]);
   }
 
   /// Unsynced child rows for a specific parent expense, in push order. Used so
@@ -521,7 +526,8 @@ class LocalDatabase {
     final placeholders = List.filled(remoteIds.length, '?').join(',');
     await db.delete(
       _q(table),
-      where: 'sync_status = ? AND $groupColumn = ? AND $pk NOT IN ($placeholders)',
+      where:
+          'sync_status = ? AND $groupColumn = ? AND $pk NOT IN ($placeholders)',
       whereArgs: [statusSynced, groupId, ...remoteIds],
     );
   }
@@ -535,8 +541,8 @@ class LocalDatabase {
   /// this pull actually queried. A thin/partial/empty remote response (e.g.
   /// an RLS policy gap, transient error) can therefore only affect the ids
   /// intended to sync, not the entire table.
-  Future<void> pruneByIds(String table, String pkCol,
-      List<String> attemptedIds, List<String> remoteIds) async {
+  Future<void> pruneByIds(String table, String pkCol, List<String> attemptedIds,
+      List<String> remoteIds) async {
     if (attemptedIds.isEmpty) return;
     final db = await database;
     final phAttempted = List.filled(attemptedIds.length, '?').join(',');

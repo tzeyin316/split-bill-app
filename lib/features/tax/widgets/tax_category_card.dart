@@ -67,6 +67,12 @@ class _TaxCategoryCardState extends State<TaxCategoryCard>
       setState(() => _expanded = true);
       _chevronCtrl.forward();
     }
+    // Onboarding tour closing the card back once its expanded-card step is
+    // done, so it doesn't stay open for the rest of the tour.
+    if (!widget.forceExpanded && oldWidget.forceExpanded && _expanded) {
+      setState(() => _expanded = false);
+      _chevronCtrl.reverse();
+    }
   }
 
   @override

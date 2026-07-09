@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../controllers/group_home_controller.dart';
 import '../../../core/theme/app_theme.dart';
@@ -8,6 +7,7 @@ import '../../onboarding/controllers/demo_data_controller.dart';
 import '../../onboarding/widgets/coach_mark_content.dart';
 import '../widgets/payment_form_widgets.dart'
     show PaymentEditSeed, PaymentFormTemplate;
+import '../../../core/widgets/info_tooltip.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GroupHomeTab
@@ -228,6 +228,7 @@ class GroupHomeTabState extends State<GroupHomeTab> {
         baseCurrency: widget.baseCurrency,
         myMemberId: _controller.myMemberId.value,
         onSettled: _recordPayment,
+        onRemind: _sendReminder,
         showTutorial: showTutorial,
         onTutorialFinished: widget.onTutorialFinished,
       ),
@@ -275,6 +276,37 @@ class GroupHomeTabState extends State<GroupHomeTab> {
         );
       }
     }
+  }
+
+  /// Sends the "you owe me" reminder email via the send-debt-reminder edge
+  /// function. Doesn't close the sheet — unlike settling, sending a
+  /// reminder isn't a terminal action, someone might send it then still
+  /// want to look at the balance a moment longer.
+  ///
+  /// No snackbar here on success or failure — the Remind button itself
+  /// shows the sent/failed state inline (see
+  /// _DebtDetailSheetState._sendReminder), so errors are left to propagate
+  /// rather than being caught and surfaced here.
+  Future<void> _sendReminder(DebtEdge debt) async {
+    if (widget.groupId == DemoDataController.demoGroupId) {
+      // Demo group — same "nothing was actually sent" pattern as
+      // _recordPayment above. Returns normally (i.e. treated as a
+      // successful send), so the Remind button shows the same "Sent"
+      // state a real reminder would.
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('This is a demo — no email was actually sent.')),
+        );
+      }
+      return;
+    }
+
+    await _controller.sendDebtReminder(
+      groupId: widget.groupId,
+      debt: debt,
+      currency: widget.baseCurrency,
+    );
   }
 
   @override
@@ -745,11 +777,18 @@ class _DebtTile extends StatelessWidget {
 // Debt Detail Sheet — request or settle a single balance
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// Local, transient states for the Remind button — never persisted.
+/// A fresh _DebtDetailSheetState starts at [idle] every time the sheet is
+/// opened, so "sent" never carries over to the next open even for the same
+/// debt; it only lasts as long as this sheet instance stays alive.
+enum _ReminderStatus { idle, sending, sent, failed }
+
 class _DebtDetailSheet extends StatefulWidget {
   final DebtEdge debt;
   final String baseCurrency;
   final String? myMemberId;
   final Future<void> Function(DebtEdge debt, double amount) onSettled;
+  final Future<void> Function(DebtEdge debt) onRemind;
   final bool showTutorial;
   final VoidCallback? onTutorialFinished;
 
@@ -758,6 +797,7 @@ class _DebtDetailSheet extends StatefulWidget {
     required this.baseCurrency,
     required this.myMemberId,
     required this.onSettled,
+    required this.onRemind,
     this.showTutorial = false,
     this.onTutorialFinished,
   });
@@ -768,6 +808,7 @@ class _DebtDetailSheet extends StatefulWidget {
 
 class _DebtDetailSheetState extends State<_DebtDetailSheet> {
   bool _submitting = false;
+  _ReminderStatus _reminderStatus = _ReminderStatus.idle;
 
   // Coach mark targets — see _showMarkAsPaidCoachMark() below. Only used
   // when this sheet was opened as the final step of the group-home tour.
@@ -775,6 +816,36 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
   final _markAsPaidKey = GlobalKey();
 
   bool get _iAmCreditor => widget.debt.creditorId == widget.myMemberId;
+
+  /// Hides Remind only for a pending (never joined) debtor — there's no
+  /// resolvable contact info for someone who hasn't joined yet. Left
+  /// (departed) members can still be reminded, same as active ones, since
+  /// they may still owe money from before they left. The Postgres function
+  /// re-checks this server-side too; this is a UI convenience, not the
+  /// security boundary.
+  bool get _canRemind => widget.debt.debtorStatus != 'pending';
+
+  // ── Remind button appearance, driven by _reminderStatus ─────────────────
+
+  String get _reminderLabel => switch (_reminderStatus) {
+        _ReminderStatus.sent => 'Sent',
+        _ReminderStatus.failed => 'Failed',
+        _ReminderStatus.sending || _ReminderStatus.idle => 'Remind',
+      };
+
+  IconData get _reminderIcon => switch (_reminderStatus) {
+        _ReminderStatus.sent => Icons.check_rounded,
+        _ReminderStatus.failed => Icons.error_outline_rounded,
+        _ReminderStatus.sending ||
+        _ReminderStatus.idle =>
+          Icons.notifications_rounded,
+      };
+
+  Color get _reminderColor => switch (_reminderStatus) {
+        _ReminderStatus.sent => AppColors.success,
+        _ReminderStatus.failed => AppColors.error,
+        _ReminderStatus.sending || _ReminderStatus.idle => AppColors.primary,
+      };
 
   /// "Skip Tutorial" here ends the whole tour and drops straight back to
   /// Group List — popUntil first also closes this sheet along the way,
@@ -910,15 +981,25 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
     if (mounted) setState(() => _submitting = false);
   }
 
-  void _requestPayment() {
-    final debt = widget.debt;
-    final message = 'Hi ${debt.debtorName}, just a reminder — you owe me '
-        '${widget.baseCurrency} ${debt.amount.toStringAsFixed(2)} on '
-        'Kongsi-Lah. Could you settle up when you get a chance?';
-    Clipboard.setData(ClipboardData(text: message));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Reminder message copied to clipboard')),
-    );
+  /// Drives the Remind button through sending → sent/failed. "Sent" is
+  /// sticky — it stays until this sheet closes (a fresh sheet always
+  /// starts back at idle). "Failed" is shown briefly in red, then reverts
+  /// to idle on its own so the user can try again.
+  Future<void> _sendReminder() async {
+    setState(() => _reminderStatus = _ReminderStatus.sending);
+    try {
+      await widget.onRemind(widget.debt);
+      if (!mounted) return;
+      setState(() => _reminderStatus = _ReminderStatus.sent);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _reminderStatus = _ReminderStatus.failed);
+      Future.delayed(const Duration(seconds: 2), () {
+        if (mounted && _reminderStatus == _ReminderStatus.failed) {
+          setState(() => _reminderStatus = _ReminderStatus.idle);
+        }
+      });
+    }
   }
 
   @override
@@ -954,6 +1035,18 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
+              ),
+            ),
+
+            // ── Info tooltip, top-right above the hero section ─────────
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 4, 20, 0),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: InfoTooltip(
+                    message:
+                        'Tap Mark as Paid to record that this payment has been completed.',
+                    iconSize: 15),
               ),
             ),
 
@@ -1010,12 +1103,20 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
               child: Row(
                 children: [
-                  if (_iAmCreditor) ...[
+                  if (_iAmCreditor && _canRemind) ...[
                     Expanded(
                       child: _OutlineButton(
-                        label: 'Remind',
-                        icon: Icons.notifications_rounded,
-                        onPressed: _submitting ? null : _requestPayment,
+                        label: _reminderLabel,
+                        icon: _reminderIcon,
+                        backgroundColor: _reminderColor,
+                        loading: _reminderStatus == _ReminderStatus.sending,
+                        // Disabled once sent (stays that way until the
+                        // sheet closes) and disabled during the brief
+                        // "Failed" display too — not just while sending.
+                        onPressed: (_submitting ||
+                                _reminderStatus != _ReminderStatus.idle)
+                            ? null
+                            : _sendReminder,
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -1025,7 +1126,10 @@ class _DebtDetailSheetState extends State<_DebtDetailSheet> {
                     child: _SolidButton(
                       label: 'Mark as Paid',
                       loading: _submitting,
-                      onPressed: _submitting ? null : _confirmAndSettle,
+                      onPressed: (_submitting ||
+                              _reminderStatus == _ReminderStatus.sending)
+                          ? null
+                          : _confirmAndSettle,
                     ),
                   ),
                 ],
@@ -1073,37 +1177,55 @@ class _SheetAvatar extends StatelessWidget {
 class _OutlineButton extends StatelessWidget {
   final String label;
   final IconData? icon;
+  final bool loading;
   final VoidCallback? onPressed;
-  const _OutlineButton({required this.label, this.icon, this.onPressed});
+  // Lets callers (e.g. the Remind button) swap in green/red for
+  // sent/failed states instead of always being AppColors.primary.
+  final Color? backgroundColor;
+  const _OutlineButton({
+    required this.label,
+    this.icon,
+    this.loading = false,
+    this.onPressed,
+    this.backgroundColor,
+  });
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onPressed,
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
         height: 48,
         decoration: BoxDecoration(
-          color: AppColors.primary,
+          color: backgroundColor ?? AppColors.primary,
           borderRadius: BorderRadius.circular(12),
         ),
         alignment: Alignment.center,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, size: 16, color: Colors.white),
-              const SizedBox(width: 6),
-            ],
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: Colors.white,
+        child: loading
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2, color: Colors.white),
+              )
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (icon != null) ...[
+                    Icon(icon, size: 16, color: Colors.white),
+                    const SizedBox(width: 6),
+                  ],
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ],
-        ),
       ),
     );
   }

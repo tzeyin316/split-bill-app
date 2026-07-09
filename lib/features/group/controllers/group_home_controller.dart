@@ -14,6 +14,7 @@ class DebtEdge {
   final String creditorId;
   final String debtorName;
   final String creditorName;
+  final String debtorStatus;
   final double amount;
 
   const DebtEdge({
@@ -21,6 +22,7 @@ class DebtEdge {
     required this.creditorId,
     required this.debtorName,
     required this.creditorName,
+    required this.debtorStatus,
     required this.amount,
   });
 }
@@ -101,10 +103,12 @@ class GroupHomeController {
           : await _groupController.getAllMembersByGroup(groupId);
 
       final map = <String, String>{};
+      final statusMap = <String, String>{};
       String? myId;
       for (final m in membersRaw) {
         final mid = m['member_id'] as String;
         map[mid] = (m['display_name'] as String?) ?? 'Unknown';
+        statusMap[mid] = (m['status'] as String?) ?? 'active';
         if ((m['user_id'] as String?) == _userId) myId = mid;
       }
 
@@ -215,6 +219,7 @@ class GroupHomeController {
             creditorId: creditorId,
             debtorName: map[debtorId] ?? 'Unknown',
             creditorName: map[creditorId] ?? 'Unknown',
+            debtorStatus: statusMap[debtorId] ?? 'left',
             amount: expenseRound2(settle),
           ));
         }
@@ -282,6 +287,54 @@ class GroupHomeController {
       'exchange_rate': 1.0,
       'payment_date': DateTime.now().toUtc().toIso8601String(),
     });
+  }
+
+  // ── sendDebtReminder ─────────────────────────────────────────────────────
+  //
+  // Server-side lookup is required here — pullMembers() deliberately nulls
+  // out every member's user_id except the current user's (see
+  // GroupRepository), so the debtor's email can never be resolved locally.
+  // The edge function does that lookup itself with the service role key,
+  // sends via EmailJS's REST API, and independently re-checks that the
+  // caller is really the creditor before sending anything — the
+  // amount/currency passed here are just what's shown in the email, not
+  // trusted for authorization.
+  //
+  // Throws Exception(message) with an already user-facing message — either
+  // the edge function's own error text, or a generic fallback — so callers
+  // can show it directly in a SnackBar.
+
+  Future<void> sendDebtReminder({
+    required String groupId,
+    required DebtEdge debt,
+    required String currency,
+  }) async {
+    try {
+      final res = await _client.functions.invoke(
+        'send-debt-reminder',
+        body: {
+          'group_id': groupId,
+          'debtor_member_id': debt.debtorId,
+          'creditor_member_id': debt.creditorId,
+          'amount': debt.amount,
+          'currency': currency,
+        },
+      );
+
+      final data = res.data;
+      if (data is! Map || data['success'] != true) {
+        throw Exception(_reminderErrorFrom(data) ??
+            'Could not send reminder. Please try again.');
+      }
+    } on FunctionException catch (e) {
+      throw Exception(_reminderErrorFrom(e.details) ??
+          'Could not send reminder. Please try again.');
+    }
+  }
+
+  String? _reminderErrorFrom(dynamic body) {
+    if (body is Map && body['error'] is String) return body['error'] as String;
+    return null;
   }
 
   // ── Cleanup ───────────────────────────────────────────────────────────────

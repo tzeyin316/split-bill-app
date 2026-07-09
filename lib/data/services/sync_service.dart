@@ -114,8 +114,7 @@ class SyncService {
   /// local data incomplete.
   Future<void> pullGroup(String groupId, String userId) async {
     debugPrint('[SyncService] pulling group: $groupId');
-    await GroupRepository.instance
-        .pullGroups([groupId], throwOnError: true);
+    await GroupRepository.instance.pullGroups([groupId], throwOnError: true);
     await GroupRepository.instance
         .pullMembers([groupId], userId, throwOnError: true);
     await ExpenseRepository.instance

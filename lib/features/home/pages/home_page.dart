@@ -114,14 +114,12 @@ class HomePageState extends State<HomePage> {
     });
   }
 
-  /// Skip, tapped from either the Tax Relief or Profile nav spotlight —
-  /// neither has a route to pop through at that point, so this reaches
-  /// directly into GroupListPage to hide the demo group and mark the tour
-  /// seen, then drops the visible tab back to Groups (a no-op if we're
-  /// already there, as we are when skipping from the Tax Relief spotlight;
-  /// meaningful when skipping from Profile's, reached from the Tax Relief
-  /// tab). Falls back to ending the demo data directly if the page somehow
-  /// isn't mounted.
+  /// The single funnel every tour ending runs through — the nav-spotlight
+  /// Skips here and ProfilePage's finish/skip (via HomeShellController)
+  /// alike. Reaches into GroupListPage to hide the demo group and mark the
+  /// tour seen (falling back to ending the demo data directly if that page
+  /// somehow isn't mounted), resets TaxPage back onto real data, then
+  /// drops the visible tab back to Groups.
   void endTour() {
     if (!mounted) return;
     final listState = _groupListKey.currentState;
@@ -131,6 +129,12 @@ class HomePageState extends State<HomePage> {
       DemoDataController.instance.end();
       CoachMarkController.instance.markSeen(CoachMarkController.groupList);
     }
+    // After the demo has been ended above — TaxPage lives in the
+    // IndexedStack, so its initState never re-runs and TaxController would
+    // otherwise keep holding the demo tax groups it loaded for the tour.
+    // Ordering matters: resetAfterTour()'s _load() branches on
+    // DemoDataController.isActive, so it must run after end().
+    _taxKey.currentState?.resetAfterTour();
     setState(() => _currentIndex = 0);
   }
 
@@ -193,13 +197,6 @@ class HomePageState extends State<HomePage> {
         },
       ).show(context: context);
     });
-  }
-
-  /// Called once ProfilePageState's tour — the genuine last step of the
-  /// whole onboarding tour — ends, so the demo group visibly disappears
-  /// back on the tab the user started from.
-  void backToGroupsTab() {
-    if (mounted) setState(() => _currentIndex = 0);
   }
 
   @override

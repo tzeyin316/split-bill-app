@@ -15,6 +15,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../onboarding/controllers/demo_data_controller.dart';
 import '../../onboarding/widgets/coach_mark_content.dart';
 import '../widgets/expense_form_widgets.dart';
+import '../../../core/widgets/info_tooltip.dart';
 
 // ── Edit-mode seed data ────────────────────────────────────────────────────────
 //
@@ -1877,10 +1878,15 @@ class _AddExpensePageState extends State<AddExpensePage> {
                 ]),
               ),
               ExpenseFieldLabel(
-                'Currency & Rate',
+                'Currency & Rate  ',
                 hint: _isSameCurrency
                     ? null
                     : '(1 $_currency = ? ${widget.baseCurrency})',
+                trailing: const InfoTooltip(
+                  iconSize: 12,
+                  message:
+                      "Using a foreign currency? Tap the refresh icon to fetch the latest exchange rate.",
+                ),
               ),
               ExpensePad(
                 child: Row(
@@ -2253,7 +2259,14 @@ class _AddExpensePageState extends State<AddExpensePage> {
                 ),
               ),
               const SizedBox(height: 20),
-              const ExpenseFieldLabel('Split'),
+              const ExpenseFieldLabel(
+                'Split  ',
+                trailing: InfoTooltip(
+                  iconSize: 12,
+                  message:
+                      'Choose how to split the expense among members. By equally, amount or item.',
+                ),
+              ),
               ExpensePad(
                 child: ExpenseDropdown<String>(
                   value: _splitMethod,
@@ -2569,7 +2582,15 @@ class _AddExpensePageState extends State<AddExpensePage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              const ExpenseFieldLabel('Income Tax Relief Category'),
+              const ExpenseFieldLabel(
+                'Income Tax Relief Category  ',
+                trailing: InfoTooltip(
+                  iconSize: 12,
+                  message: 'Tag this expense under a tax relief category to '
+                      'have it included in your Tax Relief Summary and '
+                      'exportable records.',
+                ),
+              ),
               ExpensePad(
                 child: TaxReliefPickerField(
                   selectedCode: _incomeTaxCategory,

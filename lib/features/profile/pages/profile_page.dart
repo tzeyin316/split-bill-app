@@ -35,7 +35,8 @@ class ProfilePageState extends State<ProfilePage> {
   // Tax Relief tour hands off here. This is the genuine last leg of the
   // whole tour — rather than spotlighting anything on this page, it shows
   // one full-screen "the tutorial ends here" message; tapping anywhere
-  // ends the tour and drops back to Group List.
+  // ends the tour and drops back to the Groups tab, where the demo group
+  // visibly disappears from the list.
   void showCoachMarkTutorial() {
     if (!mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => _showEndCoachMark());
@@ -85,13 +86,21 @@ class ProfilePageState extends State<ProfilePage> {
     ).show(context: context);
   }
 
-  /// Genuinely the last step of the whole tour — flips DemoDataController
-  /// off and switches back to the Groups tab, so the demo group visibly
-  /// disappears right where it first appeared.
+  /// Genuinely the last step of the whole tour. Routes through
+  /// HomePageState.endTour() rather than just flipping the tab index —
+  /// GroupListPage sits alive off-screen in HomePage's IndexedStack, so its
+  /// build() (and the isActive check that hides the demo card) never
+  /// re-runs from a tab switch alone. endTour() reaches into
+  /// GroupListPageState.endTutorial(), which ends the demo data, marks the
+  /// tour seen, and calls setState so the demo group visibly disappears,
+  /// then switches the visible tab back to Groups.
   void _endTutorial() {
+    // Redundant with endTour()'s own teardown, but kept as the fallback
+    // for the (shouldn't-happen) case where the home shell key isn't
+    // attached — the demo group must never survive the tour ending.
     DemoDataController.instance.end();
     CoachMarkController.instance.markSeen(CoachMarkController.profile);
-    HomeShellController.instance.homeKey.currentState?.backToGroupsTab();
+    HomeShellController.instance.homeKey.currentState?.endTour();
   }
 
   // Scoped to this page only. If ProfilePage sits inside a bottom-nav shell

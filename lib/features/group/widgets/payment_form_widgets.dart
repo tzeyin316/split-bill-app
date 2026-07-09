@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/expense_utils.dart';
+import '../../../core/widgets/info_tooltip.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Seed data for pre-filling the form in edit mode
@@ -468,11 +469,12 @@ class PaymentFormTemplate extends StatelessWidget {
 
                     // ── Exchange rate (only when currency differs from base) ─────
                     if (!sameCurrency) ...[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 12, 20, 6),
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(20, 12, 20, 6),
                         child: Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Text(
+                            Text(
                               'Exchange Rate',
                               style: TextStyle(
                                 fontSize: 12,
@@ -481,14 +483,11 @@ class PaymentFormTemplate extends StatelessWidget {
                                 letterSpacing: 0.3,
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            Text(
-                              '(1 ${selectedCurrency ?? ''} = ? $baseCurrency)',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: AppColors.textSecondary,
-                                fontWeight: FontWeight.w400,
-                              ),
+                            SizedBox(width: 6),
+                            InfoTooltip(
+                              iconSize: 12,
+                              message:
+                                  'Tap the refresh button to fetch the currency rate.',
                             ),
                           ],
                         ),
@@ -517,7 +516,8 @@ class PaymentFormTemplate extends StatelessWidget {
                                         color: AppColors.textPrimary,
                                       ),
                                       decoration: InputDecoration(
-                                        hintText: 'e.g. 4.06',
+                                        hintText:
+                                            'e.g. 4.06 (1 ${selectedCurrency ?? ''} = ? $baseCurrency)',
                                         hintStyle: const TextStyle(
                                           color: AppColors.textHint,
                                           fontSize: 14,
