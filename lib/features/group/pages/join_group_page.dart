@@ -49,9 +49,28 @@ class _JoinGroupPageState extends State<JoinGroupPage> {
 
     if (result.success) {
       final data = result.data as Map<String, dynamic>;
+      final group = data['group'] as Map<String, dynamic>;
+      final allMembers = data['all_members'] as List<dynamic>;
+
+      // Block re-joining a group you're already in. Relies on all_members
+      // carrying user_id (null for unclaimed slots) — if that assumption
+      // ever doesn't hold, claimMemberSlot's unique-constraint fallback
+      // still catches it later with the same friendly message.
+      final userId = Supabase.instance.client.auth.currentUser?.id ?? '';
+      final alreadyMember =
+          allMembers.any((m) => m is Map && m['user_id'] == userId);
+
+      if (alreadyMember) {
+        setState(() {
+          _errorMessage =
+              "You're already in this group (${group['group_name']}).";
+        });
+        return;
+      }
+
       setState(() {
-        _groupData = data['group'] as Map<String, dynamic>;
-        _allMembers = data['all_members'] as List<dynamic>;
+        _groupData = group;
+        _allMembers = allMembers;
         _unclaimedMembers = data['unclaimed_members'] as List<dynamic>;
       });
     } else {
@@ -94,67 +113,24 @@ class _JoinGroupPageState extends State<JoinGroupPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        Scaffold(
-          backgroundColor: AppColors.background,
-          appBar: AppBar(
-            backgroundColor: AppColors.surface,
-            elevation: 0,
-            surfaceTintColor: Colors.transparent,
-            leading: IconButton(
-              icon: const Icon(Icons.arrow_back_rounded,
-                  color: AppColors.textPrimary),
-              onPressed: _joining ? null : () => Navigator.pop(context),
-            ),
-            title: const Text('Join Group',
-                style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textPrimary)),
-          ),
-          body: _buildBody(),
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        backgroundColor: AppColors.surface,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded,
+              color: AppColors.textPrimary),
+          onPressed: _joining ? null : () => Navigator.pop(context),
         ),
-
-        // Full-screen loading overlay shown during the Supabase write +
-        // group data pull. Blocks interaction so the user can't navigate
-        // away mid-pull.
-        if (_joining)
-          Container(
-            color: Colors.black.withValues(alpha: 0.45),
-            child: Center(
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: const Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CircularProgressIndicator(
-                        color: AppColors.primary, strokeWidth: 2.5),
-                    SizedBox(height: 16),
-                    Text(
-                      'Joining group…',
-                      style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textPrimary),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Fetching group data, please wait.',
-                      style: TextStyle(
-                          fontSize: 12, color: AppColors.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-      ],
+        title: const Text('Join Group',
+            style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary)),
+      ),
+      body: _buildBody(),
     );
   }
 
@@ -337,8 +313,10 @@ class _JoinGroupPageState extends State<JoinGroupPage> {
                                           ? 14
                                           : 0),
                                 ),
-                                onTap: () =>
-                                    setState(() => _selectedMemberId = mId),
+                                onTap: _joining
+                                    ? null
+                                    : () =>
+                                        setState(() => _selectedMemberId = mId),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 16, vertical: 14),

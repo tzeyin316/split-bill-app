@@ -59,7 +59,7 @@ class _RegisterPageState extends State<RegisterPage> {
     setState(() => _loading = false);
 
     if (result.success) {
-      context.go(AppConstants.routeHome);
+      context.go(AppConstants.routeSyncing);
     } else {
       setState(() => _errorMessage = result.errorMessage);
     }
@@ -235,7 +235,7 @@ class _LoginPageState extends State<LoginPage> {
     setState(() => _loading = false);
 
     if (result.success) {
-      context.go(AppConstants.routeHome);
+      context.go(AppConstants.routeSyncing);
     } else {
       setState(() => _errorMessage = result.errorMessage);
     }

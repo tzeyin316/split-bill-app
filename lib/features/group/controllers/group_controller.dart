@@ -53,7 +53,8 @@ class GroupController {
       );
       return GroupResult.ok(data);
     } catch (e) {
-      return GroupResult.fail(_networkOrGeneric(e));
+      return GroupResult.fail(_networkOrGeneric(e,
+          fallback: 'Could not create group. Please try again.'));
     }
   }
 
@@ -69,7 +70,8 @@ class GroupController {
       final data = await _repository.lookupGroupCode(trimmed);
       return GroupResult.ok(data);
     } catch (e) {
-      return GroupResult.fail(_networkOrGeneric(e));
+      return GroupResult.fail(_networkOrGeneric(e,
+          fallback: "Couldn't find that group. Please try again."));
     }
   }
 
@@ -88,9 +90,20 @@ class GroupController {
       );
       return const GroupResult.ok();
     } on PostgrestException catch (e) {
-      return GroupResult.fail(e.message);
+      final groupName = groupData['group_name'] as String? ?? 'this group';
+      // 23505 = unique_violation. join_group_page already checks for an
+      // existing membership before letting someone pick a member slot, so
+      // this only fires on a race (e.g. joined from another device between
+      // lookup and claim) — same friendly message either way, never the
+      // raw Postgres error.
+      if (e.code == '23505') {
+        return GroupResult.fail("You're already in this group, $groupName.");
+      }
+      return const GroupResult.fail(
+          "Couldn't join the group. Please try again.");
     } catch (e) {
-      return GroupResult.fail(e.toString());
+      return const GroupResult.fail(
+          "Couldn't join the group. Please try again.");
     }
   }
 
@@ -181,7 +194,7 @@ class GroupController {
 
   // ── Helpers ────────────────────────────────────────────────────────────────
 
-  String _networkOrGeneric(Object e) {
+  String _networkOrGeneric(Object e, {required String fallback}) {
     final msg = e.toString().toLowerCase();
     if (msg.contains('network') ||
         msg.contains('socket') ||
@@ -190,6 +203,6 @@ class GroupController {
         msg.contains('no address associated')) {
       return 'No internet connection. Please check your network and try again.';
     }
-    return 'Error: ${e.toString()}';
+    return fallback;
   }
 }

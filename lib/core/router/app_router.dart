@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../constants/app_constants.dart';
 import '../../features/auth/pages/auth_page.dart';
+import '../../features/auth/pages/syncing_page.dart';
 import '../../features/home/pages/home_page.dart';
 import '../../features/onboarding/controllers/home_shell_controller.dart';
 import '../../data/local/session_manager.dart';
@@ -26,6 +27,10 @@ class AppRouter {
       GoRoute(
         path: AppConstants.routeHome,
         builder: (_, __) => HomePage(key: HomeShellController.instance.homeKey),
+      ),
+      GoRoute(
+        path: AppConstants.routeSyncing,
+        builder: (_, __) => const SyncingPage(),
       ),
     ],
   );
@@ -51,12 +56,20 @@ class AppRouter {
       // Touch session on every navigation.
       await SessionManager.instance.touch();
 
-      // Already logged in → skip auth pages.
-      if (goingToAuth) return AppConstants.routeHome;
+      // Already logged in → skip auth pages, but route through SyncingPage
+      // first rather than straight to Home. Home's IndexedStack builds
+      // every tab immediately (TaxPage, group list, etc.), each doing a
+      // one-shot read from local SQLite in initState() — if we land on
+      // Home before the initial pull lands, those reads race an empty
+      // local DB and render blank. SyncingPage awaits syncAll() itself and
+      // only then navigates to Home, so this covers both post-login and
+      // cold app-open-with-restored-session.
+      if (goingToAuth) return AppConstants.routeSyncing;
 
-      // Session is valid — kick off a background sync so local SQLite is
-      // populated on every app open, including when the session is restored
-      // without the user needing to log in again.
+      // Every navigation after that just tops up in the background —
+      // SyncService.syncAll() dedupes against any sync already in flight
+      // (e.g. the one SyncingPage kicked off), so this is a no-op cost if
+      // one's already running, and a normal background refresh otherwise.
       SyncService.instance.syncAll();
     } else {
       // Not logged in → force to login.

@@ -47,23 +47,18 @@ class GroupListPageState extends State<GroupListPage> {
   @override
   void initState() {
     super.initState();
-    // The router's redirect kicks off SyncService.instance.syncAll() in the
-    // background (fire-and-forget, so login navigation isn't delayed). This
-    // is normally the very first thing to run after login/app-open, so this
-    // initial load waits for that same sync (SyncService now shares the
-    // in-flight Future) instead of racing it and reading SQLite too early.
-    _loadGroups(awaitPendingSync: true);
+    // SyncingPage (see app_router.dart) already awaits the full sync before
+    // Home is ever built, so local SQLite is guaranteed fresh by the time
+    // this page's initState runs. Just read — no need to sync again here.
+    _loadGroups();
     // Populates ProfileController.username from local SQLite. The header
     // below listens to that notifier directly, so it also picks up any
     // later change made from ProfilePage without needing a manual refresh.
     ProfileController.instance.loadProfile();
   }
 
-  Future<void> _loadGroups({bool awaitPendingSync = false}) async {
+  Future<void> _loadGroups() async {
     setState(() => _loading = true);
-    if (awaitPendingSync) {
-      await SyncService.instance.syncAll();
-    }
     final userId = Supabase.instance.client.auth.currentUser?.id ?? '';
     final groups = await GroupController.instance.loadMyGroups(userId);
     if (mounted) {
