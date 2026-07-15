@@ -1,12 +1,18 @@
 // supabase/functions/parse-receipt/index.ts
 //
 // Receives a base64-encoded receipt image from the Flutter app, sends it to
-// Gemini with a strict JSON schema, and returns the parsed receipt data.
-// GEMINI_API_KEY is read from a Supabase secret and never reaches the client.
+// the selected provider (Gemini, Mistral, or Nanonets) with a shared strict
+// JSON schema, and returns the parsed receipt data in a common shape.
+// API keys are read from Supabase secrets and never reach the client.
 //
 // Deploy:
 //   supabase functions deploy parse-receipt
 //   supabase secrets set GEMINI_API_KEY=your-key-here
+//   supabase secrets set MISTRAL_API_KEY=your-key-here
+//   supabase secrets set NANONETS_API_KEY=your-key-here
+//
+// Request body: { image: string (base64), mimeType: string, provider?: "gemini" | "mistral" | "nanonets" }
+// provider defaults to "gemini" if omitted, for back-compat with existing callers.
 //
 // Auth: verify_jwt defaults to true for Supabase Edge Functions, so
 // unauthenticated requests are rejected before this code ever runs. Don't
@@ -15,11 +21,35 @@
 const GEMINI_MODEL = Deno.env.get("GEMINI_MODEL") ?? "gemini-3.1-flash-lite";
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY");
 
+const MISTRAL_OCR_MODEL = Deno.env.get("MISTRAL_OCR_MODEL") ??
+  "mistral-ocr-latest";
+const MISTRAL_CHAT_MODEL = Deno.env.get("MISTRAL_CHAT_MODEL") ??
+  "mistral-medium-latest";
+const MISTRAL_API_KEY = Deno.env.get("MISTRAL_API_KEY");
+
+const NANONETS_API_KEY = Deno.env.get("NANONETS_API_KEY");
+
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type",
 };
+
+type Provider = "gemini" | "mistral" | "nanonets";
+const PROVIDERS: Provider[] = ["gemini", "mistral", "nanonets"];
+
+type ProviderResult =
+  | { ok: true; data: unknown }
+  | { ok: false; status: number; error: string };
+
+const GENERIC_READ_ERROR =
+  "Could not read that receipt. Please enter the details manually.";
+const RATE_LIMIT_ERROR =
+  "Too many scans right now — please try again shortly.";
+const UNREACHABLE_ERROR =
+  "Could not reach the receipt scanner. Please try again.";
+const NOT_CONFIGURED_ERROR =
+  "Receipt scanning is not configured. Please enter details manually.";
 
 // ── Category enum ────────────────────────────────────────────────────────
 // ⚠️ PLACEHOLDER — MUST be replaced with the exact contents of
@@ -90,6 +120,9 @@ TAX RELIEF LOOKUP TABLE:
 22: Housing loan interest
 `;
 
+// Shared across all three providers — this is the single source of truth
+// for "how to read a receipt", so none of the provider-specific functions
+// below duplicate their own copy.
 const SYSTEM_INSTRUCTION = `
 Your task:
 1. Extract receipt details into the required JSON schema.
@@ -107,6 +140,11 @@ Your task:
    - Do not split into separate items.
 `;
 
+// Gemini-flavoured (OpenAPI-style `nullable` boolean) schema — the single
+// source of truth for the response shape. Mistral and Nanonets expect
+// standard JSON Schema (nullable expressed as a `type` union instead), so
+// they consume this through toStandardJsonSchema() below rather than
+// keeping a second hand-maintained copy.
 const RESPONSE_SCHEMA = {
   type: "object",
   required: [
@@ -183,6 +221,37 @@ const RESPONSE_SCHEMA = {
   },
 };
 
+// Recursively strips the Gemini-only `nullable: true` keyword and converts
+// it to the `type: [original, "null"]` form that standard JSON Schema (and
+// therefore Mistral's/Nanonets' schema modes) expects. Everything else in
+// RESPONSE_SCHEMA passes through unchanged.
+function toStandardJsonSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(toStandardJsonSchema);
+  if (schema && typeof schema === "object") {
+    const { nullable, ...rest } = schema as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(rest)) {
+      out[k] = toStandardJsonSchema(v);
+    }
+    if (nullable === true && typeof out.type === "string") {
+      out.type = [out.type, "null"];
+    }
+    return out;
+  }
+  return schema;
+}
+
+function extFromMime(mimeType: string): string {
+  switch (mimeType) {
+    case "image/png":
+      return "png";
+    case "image/webp":
+      return "webp";
+    default:
+      return "jpg";
+  }
+}
+
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
@@ -190,37 +259,15 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: CORS_HEADERS });
-  }
-
+// ── Gemini ────────────────────────────────────────────────────────────────
+// Single call: image in, schema-constrained JSON out.
+async function callGemini(
+  image: string,
+  mimeType: string,
+): Promise<ProviderResult> {
   if (!GEMINI_API_KEY) {
     console.error("[parse-receipt] Missing GEMINI_API_KEY secret");
-    return jsonResponse(
-      {
-        error:
-          "Receipt scanning is not configured. Please enter details manually.",
-      },
-      500,
-    );
-  }
-
-  let body: { image?: string; mimeType?: string };
-  try {
-    body = await req.json();
-  } catch {
-    return jsonResponse({ error: "Invalid request body." }, 400);
-  }
-
-  const { image, mimeType } = body;
-  if (!image || !mimeType) {
-    return jsonResponse({ error: "Missing image or mimeType." }, 400);
-  }
-
-  const allowedMimeTypes = ["image/jpeg", "image/png", "image/webp"];
-  if (!allowedMimeTypes.includes(mimeType)) {
-    return jsonResponse({ error: "Unsupported image type." }, 400);
+    return { ok: false, status: 500, error: NOT_CONFIGURED_ERROR };
   }
 
   const geminiUrl =
@@ -259,10 +306,7 @@ Deno.serve(async (req) => {
     });
   } catch (e) {
     console.error("[parse-receipt] Gemini fetch failed:", e);
-    return jsonResponse(
-      { error: "Could not reach the receipt scanner. Please try again." },
-      502,
-    );
+    return { ok: false, status: 502, error: UNREACHABLE_ERROR };
   }
 
   if (!geminiResponse.ok) {
@@ -273,15 +317,11 @@ Deno.serve(async (req) => {
       errText,
     );
     const status = geminiResponse.status === 429 ? 429 : 502;
-    return jsonResponse(
-      {
-        error:
-          status === 429
-            ? "Too many scans right now — please try again shortly."
-            : "Could not read that receipt. Please enter the details manually.",
-      },
+    return {
+      ok: false,
       status,
-    );
+      error: status === 429 ? RATE_LIMIT_ERROR : GENERIC_READ_ERROR,
+    };
   }
 
   let geminiJson: any;
@@ -289,12 +329,7 @@ Deno.serve(async (req) => {
     geminiJson = await geminiResponse.json();
   } catch (e) {
     console.error("[parse-receipt] Failed to parse Gemini response JSON:", e);
-    return jsonResponse(
-      {
-        error: "Could not read that receipt. Please enter the details manually.",
-      },
-      502,
-    );
+    return { ok: false, status: 502, error: GENERIC_READ_ERROR };
   }
 
   const rawText: string | undefined =
@@ -305,26 +340,269 @@ Deno.serve(async (req) => {
       "[parse-receipt] No text in Gemini response:",
       JSON.stringify(geminiJson),
     );
-    return jsonResponse(
-      {
-        error: "Could not read that receipt. Please enter the details manually.",
-      },
-      502,
-    );
+    return { ok: false, status: 502, error: GENERIC_READ_ERROR };
   }
 
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(rawText);
+    return { ok: true, data: JSON.parse(rawText) };
   } catch (e) {
     console.error("[parse-receipt] Gemini returned non-JSON text:", rawText);
-    return jsonResponse(
-      {
-        error: "Could not read that receipt. Please enter the details manually.",
-      },
-      502,
-    );
+    return { ok: false, status: 502, error: GENERIC_READ_ERROR };
+  }
+}
+
+// ── Mistral ───────────────────────────────────────────────────────────────
+// Two calls: OCR (image -> markdown text), then Medium chat (text -> schema
+// -constrained JSON). Mirrors the working pipeline from your Colab notebook.
+async function callMistral(
+  image: string,
+  mimeType: string,
+): Promise<ProviderResult> {
+  if (!MISTRAL_API_KEY) {
+    console.error("[parse-receipt] Missing MISTRAL_API_KEY secret");
+    return { ok: false, status: 500, error: NOT_CONFIGURED_ERROR };
   }
 
-  return jsonResponse({ data: parsed }, 200);
+  // Step 1 — OCR: image -> markdown
+  let ocrJson: any;
+  try {
+    const ocrResp = await fetch("https://api.mistral.ai/v1/ocr", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${MISTRAL_API_KEY}`,
+      },
+      body: JSON.stringify({
+        model: MISTRAL_OCR_MODEL,
+        document: {
+          type: "image_url",
+          image_url: `data:${mimeType};base64,${image}`,
+        },
+      }),
+    });
+    if (!ocrResp.ok) {
+      const errText = await ocrResp.text();
+      console.error("[parse-receipt] Mistral OCR error:", ocrResp.status, errText);
+      const status = ocrResp.status === 429 ? 429 : 502;
+      return {
+        ok: false,
+        status,
+        error: status === 429 ? RATE_LIMIT_ERROR : GENERIC_READ_ERROR,
+      };
+    }
+    ocrJson = await ocrResp.json();
+  } catch (e) {
+    console.error("[parse-receipt] Mistral OCR fetch failed:", e);
+    return { ok: false, status: 502, error: UNREACHABLE_ERROR };
+  }
+
+  const receiptText: string | undefined = ocrJson?.pages?.[0]?.markdown;
+  if (!receiptText) {
+    console.error(
+      "[parse-receipt] No markdown in Mistral OCR response:",
+      JSON.stringify(ocrJson),
+    );
+    return { ok: false, status: 502, error: GENERIC_READ_ERROR };
+  }
+
+  // Step 2 — Medium: markdown -> structured JSON
+  let chatJson: any;
+  try {
+    const chatResp = await fetch(
+      "https://api.mistral.ai/v1/chat/completions",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${MISTRAL_API_KEY}`,
+        },
+        body: JSON.stringify({
+          model: MISTRAL_CHAT_MODEL,
+          messages: [
+            {
+              role: "system",
+              content:
+                "You are a precise receipt data extraction agent. Analyze the provided receipt text and strictly follow the user's instructions.",
+            },
+            {
+              role: "user",
+              content:
+                `Instructions:\n${SYSTEM_INSTRUCTION}\n\nReceipt Text:\n${receiptText}`,
+            },
+          ],
+          response_format: {
+            type: "json_schema",
+            json_schema: {
+              name: "receipt_extraction",
+              schema: toStandardJsonSchema(RESPONSE_SCHEMA),
+            },
+          },
+        }),
+      },
+    );
+    if (!chatResp.ok) {
+      const errText = await chatResp.text();
+      console.error(
+        "[parse-receipt] Mistral chat error:",
+        chatResp.status,
+        errText,
+      );
+      const status = chatResp.status === 429 ? 429 : 502;
+      return {
+        ok: false,
+        status,
+        error: status === 429 ? RATE_LIMIT_ERROR : GENERIC_READ_ERROR,
+      };
+    }
+    chatJson = await chatResp.json();
+  } catch (e) {
+    console.error("[parse-receipt] Mistral chat fetch failed:", e);
+    return { ok: false, status: 502, error: UNREACHABLE_ERROR };
+  }
+
+  const rawText: string | undefined = chatJson?.choices?.[0]?.message?.content;
+  if (!rawText) {
+    console.error(
+      "[parse-receipt] No content in Mistral chat response:",
+      JSON.stringify(chatJson),
+    );
+    return { ok: false, status: 502, error: GENERIC_READ_ERROR };
+  }
+
+  try {
+    return { ok: true, data: JSON.parse(rawText) };
+  } catch (e) {
+    console.error("[parse-receipt] Mistral returned non-JSON text:", rawText);
+    return { ok: false, status: 502, error: GENERIC_READ_ERROR };
+  }
+}
+
+// ── Nanonets ──────────────────────────────────────────────────────────────
+// Single call to the v1 sync endpoint: multipart file upload + schema,
+// content comes back already parsed (not a string to re-parse).
+async function callNanonets(
+  image: string,
+  mimeType: string,
+): Promise<ProviderResult> {
+  if (!NANONETS_API_KEY) {
+    console.error("[parse-receipt] Missing NANONETS_API_KEY secret");
+    return { ok: false, status: 500, error: NOT_CONFIGURED_ERROR };
+  }
+
+  let bytes: Uint8Array;
+  try {
+    bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
+  } catch (e) {
+    console.error(
+      "[parse-receipt] Failed to decode base64 image for Nanonets:",
+      e,
+    );
+    return { ok: false, status: 400, error: "Could not read the uploaded image." };
+  }
+
+  const form = new FormData();
+  form.append(
+    "file",
+    new Blob([bytes], { type: mimeType }),
+    `receipt.${extFromMime(mimeType)}`,
+  );
+  form.append("output_format", "json");
+  form.append("custom_instructions", SYSTEM_INSTRUCTION);
+  form.append("prompt_mode", "append");
+  form.append("json_options", JSON.stringify(toStandardJsonSchema(RESPONSE_SCHEMA)));
+
+  let resp: Response;
+  try {
+    resp = await fetch(
+      "https://extraction-api.nanonets.com/api/v1/extract/sync",
+      {
+        method: "POST",
+        // Don't set Content-Type manually — fetch needs to generate the
+        // multipart boundary itself from the FormData body.
+        headers: { "Authorization": `Bearer ${NANONETS_API_KEY}` },
+        body: form,
+      },
+    );
+  } catch (e) {
+    console.error("[parse-receipt] Nanonets fetch failed:", e);
+    return { ok: false, status: 502, error: UNREACHABLE_ERROR };
+  }
+
+  if (!resp.ok) {
+    const errText = await resp.text();
+    console.error("[parse-receipt] Nanonets error:", resp.status, errText);
+    const status = resp.status === 429 ? 429 : 502;
+    return {
+      ok: false,
+      status,
+      error: status === 429 ? RATE_LIMIT_ERROR : GENERIC_READ_ERROR,
+    };
+  }
+
+  let respJson: any;
+  try {
+    respJson = await resp.json();
+  } catch (e) {
+    console.error("[parse-receipt] Failed to parse Nanonets response JSON:", e);
+    return { ok: false, status: 502, error: GENERIC_READ_ERROR };
+  }
+
+  const content = respJson?.result?.json?.content;
+  if (!content || typeof content !== "object") {
+    console.error(
+      "[parse-receipt] No content in Nanonets response:",
+      JSON.stringify(respJson),
+    );
+    return { ok: false, status: 502, error: GENERIC_READ_ERROR };
+  }
+
+  return { ok: true, data: content };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: CORS_HEADERS });
+  }
+
+  let body: { image?: string; mimeType?: string; provider?: string };
+  try {
+    body = await req.json();
+  } catch {
+    return jsonResponse({ error: "Invalid request body." }, 400);
+  }
+
+  const { image, mimeType } = body;
+  if (!image || !mimeType) {
+    return jsonResponse({ error: "Missing image or mimeType." }, 400);
+  }
+
+  const allowedMimeTypes = ["image/jpeg", "image/png", "image/webp"];
+  if (!allowedMimeTypes.includes(mimeType)) {
+    return jsonResponse({ error: "Unsupported image type." }, 400);
+  }
+
+  // Defaults to gemini so any existing caller that doesn't send `provider`
+  // keeps working unchanged.
+  const provider = (body.provider ?? "gemini").toLowerCase() as Provider;
+  if (!PROVIDERS.includes(provider)) {
+    return jsonResponse({ error: `Unknown provider: ${provider}` }, 400);
+  }
+
+  let result: ProviderResult;
+  switch (provider) {
+    case "gemini":
+      result = await callGemini(image, mimeType);
+      break;
+    case "mistral":
+      result = await callMistral(image, mimeType);
+      break;
+    case "nanonets":
+      result = await callNanonets(image, mimeType);
+      break;
+  }
+
+  if (!result.ok) {
+    return jsonResponse({ error: result.error }, result.status);
+  }
+  return jsonResponse({ data: result.data }, 200);
 });

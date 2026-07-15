@@ -805,6 +805,12 @@ class GroupActivityTabState extends State<GroupActivityTab> {
     debugPrint(
         '[group_activity_tab] picked receipt image: ${receiptFile.path}');
 
+    final ReceiptScanModel? scanModel = await _pickScanModel();
+    if (scanModel == null || !mounted) {
+      debugPrint('[group_activity_tab] model selection cancelled by user');
+      return; // user backed out of the card — stay put, same as a picker cancel
+    }
+
     ReceiptScanResult? scanResult;
     _setAddingExpense(true);
     try {
@@ -813,9 +819,12 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       final mimeType = _mimeTypeFor(receiptFile.path);
       debugPrint('[group_activity_tab] detected mimeType: $mimeType '
           '(extension: ${receiptFile.path.split('.').last})');
+      debugPrint('[group_activity_tab] scanning with model: '
+          '${scanModel.value}');
       scanResult = await ReceiptScanApi.scanReceipt(
         imageBytes: bytes,
         mimeType: mimeType,
+        model: scanModel,
       );
       debugPrint('[group_activity_tab] scan succeeded — '
           'description="${scanResult.description}", '
@@ -863,6 +872,17 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       ),
     );
     if (mounted) await _load();
+  }
+
+  /// Shows the AI-model picker card right after an image is picked/captured.
+  /// Returns null if the user dismisses it without choosing — callers treat
+  /// that the same as cancelling the image pick itself.
+  Future<ReceiptScanModel?> _pickScanModel() {
+    return showModalBottomSheet<ReceiptScanModel>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _ModelPickerSheet(),
+    );
   }
 
   void _onExpenseSaved() {
@@ -1632,6 +1652,66 @@ class _AddSheet extends StatelessWidget {
             label: 'Record Payment',
             onTap: onPaymentTap,
           ),
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Model Picker Sheet — shown right after an image is picked/captured, before
+// the scan call fires. Testing-only affordance for comparing providers; pops
+// with the chosen ReceiptScanModel, or null if dismissed without a choice.
+// ─────────────────────────────────────────────────────────────────────────────
+
+class _ModelPickerSheet extends StatelessWidget {
+  const _ModelPickerSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Handle
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.only(top: 12, bottom: 4),
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+          ),
+          // Section label
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 12, 20, 4),
+            child: Text('Scan With',
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary,
+                    letterSpacing: 0.4)),
+          ),
+          for (final model in ReceiptScanModel.values) ...[
+            _SheetRow(
+              icon: Icons.auto_awesome_outlined,
+              label: model.label,
+              onTap: () => Navigator.pop(context, model),
+            ),
+            if (model != ReceiptScanModel.values.last) const _Divider(),
+          ],
           const SizedBox(height: 16),
         ],
       ),

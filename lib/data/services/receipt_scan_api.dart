@@ -12,10 +12,24 @@ class ReceiptScanException implements Exception {
   String toString() => message;
 }
 
+/// AI model used to parse a receipt image — mirrors the `provider` field
+/// the `parse-receipt` Edge Function switches on. Purely for side-by-side
+/// testing; there's no "best" one baked in here.
+enum ReceiptScanModel {
+  gemini('gemini', 'Gemini'),
+  mistral('mistral', 'Mistral (OCR + Medium)'),
+  nanonets('nanonets', 'Nanonets');
+
+  final String value;
+  final String label;
+
+  const ReceiptScanModel(this.value, this.label);
+}
+
 /// Calls the `parse-receipt` Edge Function, which proxies the image to
-/// Gemini. The Gemini API key stays server-side — this class never touches
-/// it directly, mirroring how [CurrencyApi] calls a public BNM endpoint
-/// without needing a credential at all.
+/// the selected [ReceiptScanModel]. Provider API keys stay server-side —
+/// this class never touches them directly, mirroring how [CurrencyApi]
+/// calls a public BNM endpoint without needing a credential at all.
 class ReceiptScanApi {
   ReceiptScanApi._();
 
@@ -24,6 +38,7 @@ class ReceiptScanApi {
   static Future<ReceiptScanResult> scanReceipt({
     required List<int> imageBytes,
     required String mimeType,
+    required ReceiptScanModel model,
   }) async {
     try {
       final base64Image = base64Encode(imageBytes);
@@ -33,6 +48,7 @@ class ReceiptScanApi {
         body: {
           'image': base64Image,
           'mimeType': mimeType,
+          'provider': model.value,
         },
       );
 

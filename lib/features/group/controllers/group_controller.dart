@@ -71,7 +71,7 @@ class GroupController {
       return GroupResult.ok(data);
     } catch (e) {
       return GroupResult.fail(_networkOrGeneric(e,
-          fallback: "Couldn't find that group. Please try again."));
+          fallback: "Group not found. Please try again."));
     }
   }
 
