@@ -681,7 +681,13 @@ class _AddExpensePageState extends State<AddExpensePage> {
   void _recalcSplits() {
     if (_splitMethod == 'equal') {
       final included = _splits.where((s) => s.included).toList();
-      if (included.isEmpty) return;
+      if (included.isEmpty) {
+        for (final s in _splits) {
+          s.amountCtrl.text = '';
+        }
+        if (mounted) setState(() {});
+        return;
+      }
       final perHead = _grandTotal / included.length;
       for (final s in _splits) {
         s.amountCtrl.text = s.included ? perHead.toStringAsFixed(2) : '';
@@ -1119,6 +1125,14 @@ class _AddExpensePageState extends State<AddExpensePage> {
       valid = false;
     } else {
       _paidByError = null;
+    }
+
+    if (_splitMethod == 'equal') {
+      final included = _splits.where((s) => s.included).toList();
+      if (included.isEmpty) {
+        _generalError = 'Select at least one member to split with';
+        valid = false;
+      }
     }
 
     if (_splitMethod == 'amount') {
@@ -1895,7 +1909,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
                 trailing: const InfoTooltip(
                   iconSize: 12,
                   message:
-                      "Using a foreign currency? Tap the refresh icon to fetch the latest exchange rate.",
+                      "Using a foreign currency? Tap Refresh to retrieve the exchange rate for the selected date. Remember to refresh again after changing the date.",
                 ),
               ),
               ExpensePad(
@@ -2367,6 +2381,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
                                 }
                               });
                               _recalcSplits();
+                              if (_attemptedStep2) _validateStep2();
                             },
                             onAmountChanged: () {
                               setState(() {});

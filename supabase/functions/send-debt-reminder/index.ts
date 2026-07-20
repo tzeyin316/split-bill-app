@@ -136,6 +136,51 @@ Deno.serve(async (req) => {
       return json({ error: "No email on file for this member." }, 400);
     }
 
+    // Syntax check — catches obvious garbage/placeholder values. Real risk
+    // here: Supabase Auth signup can succeed with "confirm email" disabled,
+    // so nothing upstream ever guaranteed this string is email-shaped.
+    // Deliberately simple (not full RFC 5322) — just enough to reject
+    // input that couldn't possibly be a real address before spending an
+    // EmailJS call on it.
+    const EMAIL_SYNTAX_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!EMAIL_SYNTAX_RE.test(debtorProfile.email)) {
+      return json({
+        error: "This member's email on file doesn't look valid.",
+      }, 400);
+    }
+
+    // Domain-level check — confirms the domain has mail servers at all
+    // (MX records), catching typo'd/nonexistent domains (e.g. "@gmial.com")
+    // without a paid verification service. This still cannot confirm the
+    // specific mailbox exists on a domain that IS real (e.g. a mistyped
+    // Gmail address) — that's only ever knowable via a bounce, which
+    // EmailJS's REST API doesn't report back to us. So "success" below
+    // still means "handed off for delivery", not "confirmed delivered" —
+    // this narrows the false-success window, it doesn't close it entirely.
+    const domain = debtorProfile.email.split("@")[1];
+    try {
+      const mxRecords = await Deno.resolveDns(domain, "MX");
+      if (!mxRecords || mxRecords.length === 0) {
+        return json({
+          error: "This member's email domain can't receive mail.",
+        }, 400);
+      }
+    } catch (e) {
+      // NXDOMAIN/no-MX lands here too (Deno throws rather than returning
+      // empty in that case) — treat as invalid. But if resolveDns itself
+      // isn't available/permitted in this Edge Runtime, that would also
+      // throw here and we'd wrongly block every reminder on an
+      // environment issue rather than a real invalid domain. Log loudly
+      // so that's visible, and fail open (continue to send) rather than
+      // silently blocking a feature that otherwise works.
+      console.error("[send-debt-reminder] MX lookup failed:", domain, e);
+      if (e instanceof Deno.errors.NotFound) {
+        return json({
+          error: "This member's email domain can't receive mail.",
+        }, 400);
+      }
+    }
+
     const { data: groupRow } = await supabaseAdmin
       .from("group")
       .select("group_name")

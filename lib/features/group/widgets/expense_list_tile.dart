@@ -63,6 +63,7 @@ class ExpenseListTile extends StatelessWidget {
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: AppColors.textPrimary),
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 2),
@@ -70,6 +71,7 @@ class ExpenseListTile extends StatelessWidget {
                     'Paid by $paidByName',
                     style: const TextStyle(
                         fontSize: 11, color: AppColors.textSecondary),
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],

@@ -50,6 +50,8 @@ const UNREACHABLE_ERROR =
   "Could not reach the receipt scanner. Please try again.";
 const NOT_CONFIGURED_ERROR =
   "Receipt scanning is not configured. Please enter details manually.";
+const NO_RECEIPT_ERROR =
+  "No receipt detected in the image. Please try again or enter details manually.";
 
 // ── Category enum ────────────────────────────────────────────────────────
 // ⚠️ PLACEHOLDER — MUST be replaced with the exact contents of
@@ -125,17 +127,18 @@ TAX RELIEF LOOKUP TABLE:
 // below duplicate their own copy.
 const SYSTEM_INSTRUCTION = `
 Your task:
-1. Extract receipt details into the required JSON schema.
-2. Keep all text fields short and concise.
+1. First decide receipt_found: true only if the image shows a real, readable receipt/invoice/bill. If the image is not a receipt, is unrelated, or is too unclear to read, set receipt_found to false and fill every other field with its empty default (empty string, 0, empty array, or null for nullable fields) — do not guess or fabricate values.
+2. Extract receipt details into the required JSON schema.
+3. Keep all text fields short and concise.
    - Item name: remove IDs, sizes, promo text, packaging, advertisements, and unnecessary words.
    - Description: use only the merchant name or a simple title.
-3. If no items or taxes are found, return an empty array.
-4. Assign income_tax_category using this lookup table: ${TAX_RELIEF_LOOKUP}
+4. If no items or taxes are found, return an empty array.
+5. Assign income_tax_category using this lookup table: ${TAX_RELIEF_LOOKUP}
    - Return the matching subcategory ID if available.
    - Otherwise return the matching main category ID.
    - The selected category must satisfy the category requirements.
    - If no suitable category exists, return null.
-5. If an item contains multiple languages, merge them into one clean item name without duplication.
+6. If an item contains multiple languages, merge them into one clean item name without duplication.
    - Do not translate.
    - Do not split into separate items.
 `;
@@ -148,6 +151,7 @@ Your task:
 const RESPONSE_SCHEMA = {
   type: "object",
   required: [
+    "receipt_found",
     "description",
     "date",
     "currency",
@@ -160,6 +164,11 @@ const RESPONSE_SCHEMA = {
     "income_tax_category",
   ],
   properties: {
+    receipt_found: {
+      type: "boolean",
+      description:
+        "True if the image contains a readable receipt/invoice/bill. False if the image shows no receipt, an unrelated photo, or a receipt too unclear to read. When false, fill every other field with its empty default (empty string, 0, empty array, or null) rather than guessing.",
+    },
     description: {
       type: "string",
       description: "Merchant name or simple title only",
@@ -173,7 +182,12 @@ const RESPONSE_SCHEMA = {
       type: "string",
       description: "Standard ISO currency code (e.g., MYR, USD)",
     },
-    category: { type: "string", enum: EXPENSE_CATEGORIES },
+    category: {
+      type: "string",
+      enum: EXPENSE_CATEGORIES,
+      description:
+        'Best-matching category. If receipt_found is false, use "Others".',
+    },
     items: {
       type: "array",
       items: {
@@ -599,6 +613,21 @@ Deno.serve(async (req) => {
     case "nanonets":
       result = await callNanonets(image, mimeType);
       break;
+  }
+
+  // Every provider shares RESPONSE_SCHEMA, so a `receipt_found: false`
+  // result — a well-formed but empty extraction, e.g. the model was given
+  // a non-receipt photo — can be caught here once instead of duplicating
+  // the check inside callGemini/callMistral/callNanonets. Converting it to
+  // a non-200 response lets the client's existing status!=200 error path
+  // (and the snackbar it already shows) handle it the same as any other
+  // scan failure, instead of a "successful" scan that silently blanks out
+  // Step 3's form.
+  if (
+    result.ok && typeof result.data === "object" && result.data !== null &&
+    (result.data as Record<string, unknown>).receipt_found === false
+  ) {
+    result = { ok: false, status: 422, error: NO_RECEIPT_ERROR };
   }
 
   if (!result.ok) {

@@ -208,9 +208,6 @@ class ProfilePageState extends State<ProfilePage> {
                                 if (val.isEmpty) {
                                   return 'Username cannot be empty';
                                 }
-                                if (val.length < 2) {
-                                  return 'At least 2 characters required';
-                                }
                                 if (val.length > 30) return 'Max 30 characters';
                                 return null;
                               },

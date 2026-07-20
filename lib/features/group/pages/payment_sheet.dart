@@ -130,6 +130,7 @@ class _AddPaymentPageState extends State<AddPaymentPage> {
       _descCtrl.text = seed.description ?? '';
     } else {
       _selectedCurrency = widget.baseCurrency;
+      _date = DateTime.now();
     }
     _loadMembers();
     _amountCtrl.addListener(() => setState(() {}));

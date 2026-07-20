@@ -59,21 +59,29 @@ class PaymentListTile extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Text(fromName,
-                          style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textPrimary)),
+                      Flexible(
+                        child: Text(fromName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary)),
+                      ),
                       const Padding(
                         padding: EdgeInsets.symmetric(horizontal: 4),
                         child: Icon(Icons.arrow_forward_rounded,
                             size: 12, color: AppColors.textHint),
                       ),
-                      Text(toName,
-                          style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textPrimary)),
+                      Flexible(
+                        child: Text(toName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary)),
+                      ),
                     ],
                   ),
                   if (payment.description != null &&
@@ -84,6 +92,8 @@ class PaymentListTile extends StatelessWidget {
                       padding: const EdgeInsets.only(top: 2),
                       child: Text(
                         payment.description!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                             fontSize: 12, color: AppColors.textSecondary),
                       ),
@@ -91,6 +101,7 @@ class PaymentListTile extends StatelessWidget {
                 ],
               ),
             ),
+            const SizedBox(width: 8),
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
@@ -104,8 +115,8 @@ class PaymentListTile extends StatelessWidget {
                 if (_showConverted)
                   Text(
                     '${payment.currency} ${payment.oriAmount.toStringAsFixed(2)}',
-                    style:
-                        const TextStyle(fontSize: 11, color: AppColors.textHint),
+                    style: const TextStyle(
+                        fontSize: 11, color: AppColors.textHint),
                   ),
               ],
             ),

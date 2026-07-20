@@ -31,6 +31,13 @@ class _SyncingPageState extends State<SyncingPage> {
 
   Future<void> _run() async {
     await SyncService.instance.syncAll();
+    // Open the router's gate before navigating on. syncAll() swallows its
+    // own errors and returns normally (offline included), so we mark the
+    // initial sync done unconditionally — worst case Home shows whatever
+    // local data already existed, which is the intended behaviour. Set it
+    // before the go() below so the redirect for routeHome sees it true and
+    // lets us through instead of bouncing us back here.
+    SyncService.instance.markInitialSyncDone();
     if (!mounted) return;
     context.go(AppConstants.routeHome);
   }

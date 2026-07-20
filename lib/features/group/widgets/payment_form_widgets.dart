@@ -272,7 +272,10 @@ class PaymentFormTemplate extends StatelessWidget {
                                     _MemberDropdown(
                                       label: 'Payer',
                                       value: fromMemberId,
-                                      members: members,
+                                      members: members
+                                          .where((m) =>
+                                              m['member_id'] != toMemberId)
+                                          .toList(),
                                       hasError: fromError != null,
                                       onChanged: onFromChanged,
                                     ),
@@ -487,7 +490,7 @@ class PaymentFormTemplate extends StatelessWidget {
                             InfoTooltip(
                               iconSize: 12,
                               message:
-                                  'Tap the refresh button to fetch the currency rate.',
+                                  'Tap Refresh button to retrieve the exchange rate for the selected date. Remember to refresh again after changing the date.',
                             ),
                           ],
                         ),

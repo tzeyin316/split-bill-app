@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/sync_service.dart';
+import '../../auth/controllers/auth_controller.dart';
 import '../../onboarding/controllers/coach_mark_controller.dart';
 import '../../onboarding/controllers/demo_data_controller.dart';
 import '../../onboarding/widgets/coach_mark_content.dart';
@@ -71,9 +72,8 @@ class GroupListPageState extends State<GroupListPage> {
   }
 
   Future<void> _maybeShowCoachMark() async {
-    final seen = await CoachMarkController.instance
-        .hasSeen(CoachMarkController.groupList);
-    if (seen || !mounted) return;
+    if (!mounted) return;
+    if (!AuthController.instance.consumeJustSignedUp()) return;
     _showCoachMarkTutorial();
   }
 
@@ -395,7 +395,12 @@ class GroupListPageState extends State<GroupListPage> {
                             color: AppColors.primary,
                             backgroundColor: AppColors.surface,
                             onRefresh: () async {
-                              await SyncService.instance.syncAll();
+                              // syncGroups() (not syncAll()) — a refresh
+                              // here only needs group/member data current,
+                              // not every group's full expense/payment
+                              // history. Same narrowing as syncActivity on
+                              // the activity tab.
+                              await SyncService.instance.syncGroups();
                               await _loadGroups();
                             },
                             child: ListView.separated(

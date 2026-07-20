@@ -42,34 +42,36 @@ class AnalysisFilterBar extends StatelessWidget {
               key: leftSelectorKey,
               child: isPeriod
                   ? _PeriodRow(filter: filter, ctrl: ctrl)
-                  : Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _NavArrow(
-                          icon: Icons.chevron_left,
-                          enabled: showArrows && filter.canStepBackward,
-                          onTap: () => ctrl.step(-1),
-                        ),
-                        GestureDetector(
-                          onTap: filter.type == DateFilterType.month
-                              ? () => _pickMonth(context, ctrl, filter)
-                              : null,
-                          child: Text(
-                            filter.label,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textPrimary,
+                  : filter.type == DateFilterType.all
+                      ? const SizedBox.shrink()
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _NavArrow(
+                              icon: Icons.chevron_left,
+                              enabled: showArrows && filter.canStepBackward,
+                              onTap: () => ctrl.step(-1),
                             ),
-                          ),
+                            GestureDetector(
+                              onTap: filter.type == DateFilterType.month
+                                  ? () => _pickMonth(context, ctrl, filter)
+                                  : null,
+                              child: Text(
+                                filter.label,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                            ),
+                            _NavArrow(
+                              icon: Icons.chevron_right,
+                              enabled: showArrows && filter.canStepForward,
+                              onTap: () => ctrl.step(1),
+                            ),
+                          ],
                         ),
-                        _NavArrow(
-                          icon: Icons.chevron_right,
-                          enabled: showArrows && filter.canStepForward,
-                          onTap: () => ctrl.step(1),
-                        ),
-                      ],
-                    ),
             ),
             // Right: dropdown
             KeyedSubtree(

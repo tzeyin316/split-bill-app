@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../controllers/group_home_controller.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../data/services/sync_service.dart';
 import '../../onboarding/controllers/coach_mark_controller.dart';
 import '../../onboarding/controllers/demo_data_controller.dart';
 import '../../onboarding/widgets/coach_mark_content.dart';
@@ -85,6 +86,19 @@ class GroupHomeTabState extends State<GroupHomeTab> {
   }
 
   Future<void> reload() => _controller.loadBalances(widget.groupId);
+
+  /// Pull-to-refresh only — unlike [reload] (a pure local recompute used
+  /// after local edits, e.g. from GroupDetailPage), this actually fetches
+  /// from Supabase first. The 4 metrics and balances shown here are derived
+  /// entirely from local split/payment rows, so a plain reload() can't see
+  /// another member's expense or payment made on a different device.
+  /// syncActivity (not syncAll) — same expense/payment-only scope as the
+  /// Activity tab's own refresh, since that's all this tab's numbers
+  /// depend on; no need to also pull group/member/profile here.
+  Future<void> _onPullToRefresh() async {
+    await SyncService.instance.syncActivity(widget.groupId);
+    await reload();
+  }
 
   /// "Skip Tutorial" from any step here ends the whole tour and drops
   /// straight back to Group List — not just this one step.
@@ -335,7 +349,7 @@ class GroupHomeTabState extends State<GroupHomeTab> {
         return RefreshIndicator(
           color: AppColors.primary,
           backgroundColor: AppColors.surface,
-          onRefresh: reload,
+          onRefresh: _onPullToRefresh,
           child: CustomScrollView(
             slivers: [
               if (loading)
@@ -725,6 +739,7 @@ class _DebtTile extends StatelessWidget {
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                               color: AppColors.textPrimary),
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -740,6 +755,7 @@ class _DebtTile extends StatelessWidget {
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                               color: AppColors.textPrimary),
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -754,10 +770,13 @@ class _DebtTile extends StatelessWidget {
                             : 'Owes ${debt.creditorName}',
                     style: const TextStyle(
                         fontSize: 12, color: AppColors.textSecondary),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ),
             ),
+            const SizedBox(width: 8),
             Text(
               '$baseCurrency ${debt.amount.toStringAsFixed(2)}',
               style: TextStyle(

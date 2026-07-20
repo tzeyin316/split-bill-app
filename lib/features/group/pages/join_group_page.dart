@@ -155,7 +155,7 @@ class _JoinGroupPageState extends State<JoinGroupPage> {
               SizedBox(width: 6),
               InfoTooltip(
                 message:
-                    'Looking up a group code requires an internet connection.',
+                    'Got a group code? Ask a group member to share it, then enter it here.',
               ),
             ],
           ),

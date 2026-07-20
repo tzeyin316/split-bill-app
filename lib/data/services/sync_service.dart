@@ -46,6 +46,21 @@ class SyncService {
   // that second caller genuinely wait for the same sync to finish.
   Future<void>? _inFlightSync;
 
+  // Router gate. False until the initial full syncAll() driven by
+  // SyncingPage completes once this session — see syncing_page.dart and
+  // app_router._redirect. While false, the router routes EVERY logged-in
+  // entry (cold start, sign in, sign up) through SyncingPage so local
+  // SQLite is guaranteed populated before HomePage's IndexedStack — and the
+  // one-shot initState reads inside it — ever build. Reset on sign-out
+  // (auth_controller.signOut) and on session-expiry logout (app_router)
+  // because clearAllLocalData wipes local data, so the next user on this
+  // device must be gated and repopulated again rather than landing on an
+  // empty DB with the gate stuck open.
+  bool _initialSyncDone = false;
+  bool get initialSyncDone => _initialSyncDone;
+  void markInitialSyncDone() => _initialSyncDone = true;
+  void resetInitialSync() => _initialSyncDone = false;
+
   // ── Init ───────────────────────────────────────────────────────────────────
 
   /// Call once from main() after Supabase.initialize and LocalDatabase warm-up.
@@ -126,6 +141,106 @@ class SyncService {
     await PaymentRepository.instance
         .pullPayments([groupId], throwOnError: true);
     debugPrint('[SyncService] group pull complete: $groupId');
+  }
+
+  // ── Public: activity-feed sync (pull-to-refresh on the activity tab) ───────
+
+  /// Push pending expense-domain rows (expense + split/item/tax/receipt/
+  /// item_assignment) and payment rows, then pull fresh expense + payment
+  /// data for one group.
+  ///
+  /// Narrower than [syncAll] on purpose — the activity tab's pull-to-refresh
+  /// only needs the expense/payment feed to be current, not profile/group/
+  /// member. Concurrent calls aren't collapsed the way [syncAll] is; this
+  /// is a short, user-initiated, single-group action rather than a
+  /// background one, so overlapping calls are expected to just both run.
+  Future<void> syncActivity(String groupId) async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return;
+
+    final results = await Connectivity().checkConnectivity();
+    final online = results.any((r) => r != ConnectivityResult.none);
+    if (!online) {
+      debugPrint('[SyncService] activity sync skipped — offline');
+      return;
+    }
+
+    try {
+      debugPrint('[SyncService] ── activity sync start ($groupId) ──');
+      await _pushActivityDeletes();
+      await ExpenseRepository.instance.pushPendingExpenses();
+      await PaymentRepository.instance.pushPendingPayments();
+      await ExpenseRepository.instance.pullExpenses([groupId]);
+      final expenseIds =
+          await ExpenseRepository.instance.getExpenseIdsForGroups([groupId]);
+      await ExpenseRepository.instance.pullExpenseChildren(expenseIds);
+      await PaymentRepository.instance.pullPayments([groupId]);
+      debugPrint('[SyncService] ── activity sync complete ($groupId) ──');
+    } catch (e) {
+      debugPrint('[SyncService] activity sync error: $e');
+    }
+  }
+
+  // ── Public: group-list sync (pull-to-refresh on the group list page) ───────
+
+  /// Push pending group/member rows, then pull fresh group + member data for
+  /// every group the user belongs to.
+  ///
+  /// Narrower than [syncAll] on purpose, same reasoning as [syncActivity]:
+  /// the group list's pull-to-refresh only needs group/member data to be
+  /// current, not each group's full expense/payment history. No delete push
+  /// here — groups aren't hard-deleted (see _pushDeletes' table list) and
+  /// member rows are never deleted either, only status-changed, which the
+  /// normal pushPendingMembers() above already covers.
+  Future<void> syncGroups() async {
+    final userId = _client.auth.currentUser?.id;
+    if (userId == null) return;
+
+    final results = await Connectivity().checkConnectivity();
+    final online = results.any((r) => r != ConnectivityResult.none);
+    if (!online) {
+      debugPrint('[SyncService] group sync skipped — offline');
+      return;
+    }
+
+    try {
+      debugPrint('[SyncService] ── group sync start ──');
+      await GroupRepository.instance.pushPendingGroups();
+      await GroupRepository.instance.pushPendingMembers();
+
+      List<String> groupIds;
+      try {
+        groupIds = await GroupRepository.instance.getUserGroupIds(userId);
+      } catch (e) {
+        debugPrint(
+            '[SyncService] group sync aborted — cannot resolve memberships: $e');
+        return;
+      }
+
+      if (groupIds.isEmpty) {
+        debugPrint('[SyncService] ── group sync complete (no groups) ──');
+        return;
+      }
+
+      await GroupRepository.instance.pullGroups(groupIds);
+      await GroupRepository.instance.pullMembers(groupIds, userId);
+      debugPrint('[SyncService] ── group sync complete ──');
+    } catch (e) {
+      debugPrint('[SyncService] group sync error: $e');
+    }
+  }
+
+  /// Same subset of [_pushDeletes] that applies to the activity feed —
+  /// item_assignment → item/tax/receipt/split → expense, plus payment.
+  /// No group/member deletes, matching [syncActivity]'s narrower scope.
+  Future<void> _pushActivityDeletes() async {
+    await _pushAssignmentDeletes();
+    await _pushTableDeletes('item');
+    await _pushTableDeletes('tax');
+    await _pushTableDeletes('receipt');
+    await _pushTableDeletes('split');
+    await _pushTableDeletes('expense');
+    await _pushTableDeletes('payment');
   }
 
   // ══════════════════════════════════════════════════════════════════════════

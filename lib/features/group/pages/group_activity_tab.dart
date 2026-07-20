@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:tutorial_coach_mark/tutorial_coach_mark.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/receipt_scan_api.dart';
+import '../../../data/services/sync_service.dart';
 import '../../../models/receipt_scan_result_model.dart';
 import '../../onboarding/controllers/coach_mark_controller.dart';
 import '../../onboarding/controllers/demo_data_controller.dart';
@@ -520,6 +521,16 @@ class GroupActivityTabState extends State<GroupActivityTab> {
     ).show(context: context);
   }
 
+  /// Pull-to-refresh handler. [_load] alone only re-reads local SQLite, so
+  /// refreshing here would show the same stale rows offline just synced.
+  /// Pushes/pulls the expense + payment domain first — not group/member/
+  /// profile, this tab's refresh is scoped to the activity feed — then
+  /// reloads from local.
+  Future<void> _refresh() async {
+    await SyncService.instance.syncActivity(widget.groupId);
+    if (mounted) await _load();
+  }
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -865,7 +876,10 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           groupId: widget.groupId,
           baseCurrency: widget.baseCurrency,
           entryType: type,
-          initialReceiptPath: receiptFile.path,
+          // Only attach the picked image when the scan actually succeeded —
+          // on failure we don't want a receipt silently carried into Step 3
+          // and uploaded despite every field being empty.
+          initialReceiptPath: scanResult != null ? receiptFile.path : null,
           initialScan: scanResult,
           onSaved: _onExpenseSaved,
         ),
@@ -932,7 +946,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
         RefreshIndicator(
           color: AppColors.primary,
           backgroundColor: AppColors.surface,
-          onRefresh: _load,
+          onRefresh: _refresh,
           child: CustomScrollView(
             slivers: [
               if (_loading)

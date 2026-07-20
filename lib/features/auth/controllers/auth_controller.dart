@@ -25,6 +25,25 @@ class AuthController {
   User? get currentUser => _client.auth.currentUser;
   bool get isLoggedIn => currentUser != null;
 
+  // ── Onboarding tour trigger ─────────────────────────────────────────────
+  //
+  // In-memory only, deliberately not persisted anywhere — the onboarding
+  // tour should auto-start once, immediately after a successful signUp()
+  // call in this same running app session. GroupListPage consumes it
+  // (reads then clears) right after landing on Home, so it can only ever
+  // fire once per sign-up: never again later in the session, never on
+  // signIn(), and never after an app restart. This replaces an earlier
+  // SharedPreferences "have I seen the tour" check for the auto-start
+  // decision specifically — sign-up already tells us everything we need
+  // to know, in the moment, with no need to infer it from stored state.
+  bool _justSignedUp = false;
+
+  bool consumeJustSignedUp() {
+    final value = _justSignedUp;
+    _justSignedUp = false;
+    return value;
+  }
+
   // ── Sign Up ───────────────────────────────────────────────────────────────
 
   Future<AuthResult> signUp({
@@ -64,6 +83,7 @@ class AuthController {
       // Pull the user's data into local SQLite right after registration.
       // Fire-and-forget — don't block the UI waiting for the full pull.
       SyncService.instance.syncAll();
+      _justSignedUp = true;
       return const AuthResult.ok();
     } on AuthException catch (e) {
       return AuthResult.fail(_friendlyAuthError(e.message));
@@ -140,6 +160,11 @@ class AuthController {
     // never sees another user's groups, expenses, or payments.
     await LocalDatabase.instance.clearAllLocalData();
     await SessionManager.instance.clear();
+    // Re-arm the router's sync gate. Local data was just wiped, so the next
+    // sign-in must route back through SyncingPage and repopulate before Home
+    // builds — otherwise that next login would skip the gate (flag still
+    // true from this session) and land on an empty local DB.
+    SyncService.instance.resetInitialSync();
   }
 
   // ── User-friendly error messages ──────────────────────────────────────────

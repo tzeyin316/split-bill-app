@@ -59,9 +59,21 @@ class ReceiptScanApi {
         throw ReceiptScanException(message);
       }
 
-      return ReceiptScanResult.fromJson(
-        Map<String, dynamic>.from(data['data'] as Map),
-      );
+      final receiptData = Map<String, dynamic>.from(data['data'] as Map);
+
+      // The Edge Function already converts a `receipt_found: false` result
+      // into a non-200 response (see supabase/functions/parse-receipt),
+      // so this normally never fires. Kept as a direct check on the raw
+      // field — rather than the previous total/items/taxes heuristic — as
+      // defense-in-depth in case a provider response ever reaches here
+      // with receipt_found: false under a 200 status.
+      if (receiptData['receipt_found'] == false) {
+        throw ReceiptScanException(
+          'No receipt detected in the image. Please try again or enter details manually.',
+        );
+      }
+
+      return ReceiptScanResult.fromJson(receiptData);
     } on FunctionException catch (e) {
       final details = e.details;
       final message = (details is Map ? details['error'] as String? : null) ??
