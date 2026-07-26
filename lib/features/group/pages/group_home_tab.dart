@@ -187,10 +187,11 @@ class GroupHomeTabState extends State<GroupHomeTab> {
           keyTarget: _firstDebtKey,
           shape: ShapeLightFocus.RRect,
           radius: 14,
-          // Same reasoning as GroupListPage's FAB/demo-card steps: this
-          // one needs the real tap, not a tap-anywhere dismiss, so it's
-          // the actual balance tile that opens next.
-          enableOverlayTab: false,
+          // Tap anywhere — overlay or the balance tile itself — just
+          // advances the tour. The tile's real onTap never fires from
+          // here; opening the sheet happens below in onFinish instead,
+          // same pattern as GroupListPage's FAB/demo-card steps.
+          enableOverlayTab: true,
           enableTargetTab: true,
           contents: [
             TargetContent(
@@ -199,7 +200,7 @@ class GroupHomeTabState extends State<GroupHomeTab> {
                 title: 'Settling up',
                 description:
                     'Tap a balance to view details and mark it as paid once the payment is completed.',
-                hint: 'Tap the balance to continue',
+                hint: 'Tap anywhere to continue',
               ),
             ),
           ],
@@ -213,16 +214,11 @@ class GroupHomeTabState extends State<GroupHomeTab> {
       focusAnimationDuration: const Duration(milliseconds: 700),
       unFocusAnimationDuration: const Duration(milliseconds: 700),
       pulseEnable: true,
-      // The dimmed overlay intercepts the tap before it reaches the real
-      // _DebtTile underneath, so forward it here — this opens the exact
-      // same sheet a real balance would, nothing about it is mocked up.
-      // showTutorial: true carries the tour into the sheet's own
-      // "Mark as Paid" step.
-      onClickTarget: (target) {
-        if (target.identify == 'first_balance') {
-          _openDebtDetail(debts.first, showTutorial: true);
-        }
-      },
+      // Reaching the end of this step — from a tap anywhere, not a real
+      // tile tap — opens the exact same sheet a real balance would,
+      // nothing about it is mocked up. showTutorial: true carries the
+      // tour into the sheet's own "Mark as Paid" step.
+      onFinish: () => _openDebtDetail(debts.first, showTutorial: true),
       onSkip: () {
         _endTourEarly();
         return true;
@@ -568,6 +564,7 @@ class _MetricCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey.shade200),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -634,6 +631,7 @@ class _BalanceMetricCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.surface,
         borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey.shade200),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

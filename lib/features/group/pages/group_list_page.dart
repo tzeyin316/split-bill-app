@@ -202,18 +202,18 @@ class GroupListPageState extends State<GroupListPage> {
           keyTarget: _fabKey,
           shape: ShapeLightFocus.RRect,
           radius: 14,
-          // Only tapping the button itself advances — not tapping
-          // elsewhere on the dimmed overlay. This one has to be the
-          // real action.
-          enableOverlayTab: false,
+          // Tap anywhere — the dimmed overlay or the FAB itself — just
+          // advances the tour. The FAB's real onPressed never fires from
+          // here; opening the sheet happens below in onFinish instead.
+          enableOverlayTab: true,
           enableTargetTab: true,
           contents: [
             TargetContent(
-              align: ContentAlign.left,
+              align: ContentAlign.top,
               builder: (context, controller) => const CoachMarkContent(
-                title: '',
+                title: 'Create / Join New Group',
                 description: 'Tap here to create or join a group.',
-                hint: 'Tap the button to continue',
+                hint: 'Tap anywhere to continue',
               ),
             ),
           ],
@@ -225,14 +225,11 @@ class GroupListPageState extends State<GroupListPage> {
       opacityShadow: 0.8,
       focusAnimationDuration: const Duration(milliseconds: 700),
       unFocusAnimationDuration: const Duration(milliseconds: 700),
-      // Tapping the spotlighted FAB doesn't reach the real InkWell
-      // underneath (the overlay intercepts it), so open the actual sheet
-      // here — "like usual" — and continue the tour inside it.
-      onClickTarget: (target) {
-        if (target.identify == 'add_group_fab') {
-          _introTourShowing = false;
-          _showAddGroupSheet(showTutorial: true);
-        }
+      // Reaching the end of this step — from a tap anywhere, not a real
+      // FAB press — opens the actual sheet and continues the tour inside it.
+      onFinish: () {
+        _introTourShowing = false;
+        _showAddGroupSheet(showTutorial: true);
       },
       onSkip: () {
         _endTutorialEarly();
@@ -298,7 +295,11 @@ class GroupListPageState extends State<GroupListPage> {
           keyTarget: _demoCardKey,
           shape: ShapeLightFocus.RRect,
           radius: 14,
-          enableOverlayTab: false,
+          // Tap anywhere — overlay or the card itself — advances the same
+          // way. The card's real onTap never fires from here; opening the
+          // group happens below in onFinish instead, same pattern as the
+          // FAB step.
+          enableOverlayTab: true,
           enableTargetTab: true,
           contents: [
             TargetContent(
@@ -307,7 +308,7 @@ class GroupListPageState extends State<GroupListPage> {
                 title: 'This is a sample group',
                 description:
                     """Take a look inside to explore expenses, activity, analysis, and tax tracking. This sample group will be removed after the tutorial.""",
-                hint: 'Tap the group to continue',
+                hint: 'Tap anywhere to continue',
               ),
             ),
           ],
@@ -319,9 +320,12 @@ class GroupListPageState extends State<GroupListPage> {
       opacityShadow: 0.8,
       focusAnimationDuration: const Duration(milliseconds: 700),
       unFocusAnimationDuration: const Duration(milliseconds: 700),
-      onClickTarget: (_) => _openGroup(DemoDataController.instance.demoGroup),
-      onFinish: () =>
-          CoachMarkController.instance.markSeen(CoachMarkController.groupList),
+      // Reaching the end of this step — from a tap anywhere, not a real
+      // card tap — marks the tour seen and opens the demo group.
+      onFinish: () {
+        CoachMarkController.instance.markSeen(CoachMarkController.groupList);
+        _openGroup(DemoDataController.instance.demoGroup);
+      },
       onSkip: () {
         _endTutorialEarly();
         return true;

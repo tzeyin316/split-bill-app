@@ -77,9 +77,7 @@ class TaxPageState extends State<TaxPage> {
           keyTarget: _tourCardKey,
           shape: ShapeLightFocus.RRect,
           radius: 14,
-          // Forced tap — tapping elsewhere on the dimmed overlay does
-          // nothing; only tapping the card itself opens it and advances.
-          enableOverlayTab: false,
+          enableOverlayTab: true,
           enableTargetTab: true,
           contents: [
             TargetContent(
@@ -88,7 +86,7 @@ class TaxPageState extends State<TaxPage> {
                 title: 'Tax Relief Categories',
                 description:
                     """Each card shows a tax relief category, how much you've claimed, and the remaining amount available for the year.""",
-                hint: 'Tap the card to expand it',
+                hint: 'Tap anywhere to continue',
               ),
             ),
           ],
@@ -100,11 +98,10 @@ class TaxPageState extends State<TaxPage> {
       opacityShadow: 0.8,
       focusAnimationDuration: const Duration(milliseconds: 700),
       unFocusAnimationDuration: const Duration(milliseconds: 700),
-      // The dimmed overlay intercepts the tap before it reaches the real
-      // card header, so open it for real here — same "do the actual
-      // action" approach used throughout the group tour.
-      onClickTarget: (target) {
-        if (target.identify != 'tax_card_intro') return;
+      // Tap-anywhere means the tap that advances the tour may have landed
+      // on the dimmed overlay rather than the card itself, so the actual
+      // expand action lives here in onFinish rather than onClickTarget.
+      onFinish: () {
         setState(() => _tutorialExpandFirst = true);
         Future.delayed(
             const Duration(milliseconds: 300), _showExpandedCardStep);
@@ -255,15 +252,18 @@ class TaxPageState extends State<TaxPage> {
     ).show(context: context);
   }
 
-  /// Skip, from any step — flips the demo off, marks this tour seen so it
-  /// won't auto-open again, and reloads for real (the demo cards would
-  /// otherwise keep showing until the next natural reload).
+  /// Skip, from any step — marks this tour seen locally (endTour() below
+  /// only knows about GroupListPage's own coach mark, not this one), then
+  /// hands off to HomePageState.endTour(), the single funnel every tour
+  /// ending runs through. That funnel is what actually flips the demo off,
+  /// hides the demo group back on the Groups tab (this page never sees
+  /// that tab — it's a sibling in the same IndexedStack), and resets this
+  /// page's own data via resetAfterTour(), so there's nothing left to do
+  /// here directly.
   void _endTutorial() {
     if (!mounted) return;
-    DemoDataController.instance.end();
     CoachMarkController.instance.markSeen(CoachMarkController.tax);
-    setState(() => _tutorialExpandFirst = false);
-    _load();
+    HomeShellController.instance.homeKey.currentState?.endTour();
   }
 
   /// Public hook for HomePageState.endTour() — the single funnel every

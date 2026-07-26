@@ -1,5 +1,7 @@
 // lib/data/services/sync_service.dart
 
+import 'dart:async';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -108,9 +110,14 @@ class SyncService {
 
     try {
       debugPrint('[SyncService] ── sync start ──');
-      await _push();
-      await _pull(userId);
+      await Future(() async {
+        await _push();
+        await _pull(userId);
+      }).timeout(const Duration(seconds: 8));
       debugPrint('[SyncService] ── sync complete ──');
+    } on TimeoutException {
+      debugPrint(
+          '[SyncService] sync timed out after 8s — continuing with local data');
     } catch (e) {
       debugPrint('[SyncService] sync error: $e');
     }

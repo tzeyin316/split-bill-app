@@ -75,7 +75,10 @@ class HomePageState extends State<HomePage> {
             shape: ShapeLightFocus.RRect,
             radius: 16,
             paddingFocus: 6,
-            enableOverlayTab: false,
+            // Tap anywhere — overlay or the nav item itself — just
+            // advances the tour. The nav item's real onTap never fires
+            // from here; switching tabs happens below in onFinish instead.
+            enableOverlayTab: true,
             enableTargetTab: true,
             contents: [
               TargetContent(
@@ -84,7 +87,7 @@ class HomePageState extends State<HomePage> {
                   title: 'Tax Relief',
                   description:
                       'The Tax Relief tab shows expenses tagged with relief categories, ready for e-Filing.',
-                  hint: 'Tap Tax Relief to continue',
+                  hint: 'Tap anywhere to continue',
                 ),
               ),
             ],
@@ -96,11 +99,10 @@ class HomePageState extends State<HomePage> {
         opacityShadow: 0.8,
         focusAnimationDuration: const Duration(milliseconds: 700),
         unFocusAnimationDuration: const Duration(milliseconds: 700),
-        // The dimmed overlay intercepts the tap before it reaches the real
-        // nav item, so forward it here — the exact same tab switch a real
-        // tap would do — then hand off to TaxPage's own tour.
-        onClickTarget: (target) {
-          if (target.identify != 'tax_nav') return;
+        // Reaching the end of this step — from a tap anywhere, not a real
+        // nav press — does the exact same tab switch a real tap would,
+        // then hands off to TaxPage's own tour.
+        onFinish: () {
           setState(() => _currentIndex = 1);
           WidgetsBinding.instance.addPostFrameCallback((_) {
             _taxKey.currentState?.showCoachMarkTutorial();
@@ -160,7 +162,10 @@ class HomePageState extends State<HomePage> {
             shape: ShapeLightFocus.RRect,
             radius: 16,
             paddingFocus: 6,
-            enableOverlayTab: false,
+            // Tap anywhere — overlay or the nav item itself — just
+            // advances the tour. The nav item's real onTap never fires
+            // from here; switching tabs happens below in onFinish instead.
+            enableOverlayTab: true,
             enableTargetTab: true,
             contents: [
               TargetContent(
@@ -169,7 +174,7 @@ class HomePageState extends State<HomePage> {
                   title: 'Your Account',
                   description:
                       'Manage your profile, settings, and preferences from here.',
-                  hint: 'Tap Profile to continue',
+                  hint: 'Tap anywhere to continue',
                 ),
               ),
             ],
@@ -181,11 +186,10 @@ class HomePageState extends State<HomePage> {
         opacityShadow: 0.8,
         focusAnimationDuration: const Duration(milliseconds: 700),
         unFocusAnimationDuration: const Duration(milliseconds: 700),
-        // The dimmed overlay intercepts the tap before it reaches the real
-        // nav item, so forward it here — the exact same tab switch a real
-        // tap would do — then hand off to ProfilePage's own tour.
-        onClickTarget: (target) {
-          if (target.identify != 'profile_nav') return;
+        // Reaching the end of this step — from a tap anywhere, not a real
+        // nav press — does the exact same tab switch a real tap would,
+        // then hands off to ProfilePage's own tour.
+        onFinish: () {
           setState(() => _currentIndex = 2);
           WidgetsBinding.instance.addPostFrameCallback((_) {
             _profileKey.currentState?.showCoachMarkTutorial();

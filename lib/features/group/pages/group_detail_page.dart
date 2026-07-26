@@ -272,7 +272,10 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
             shape: ShapeLightFocus.RRect,
             radius: 16,
             paddingFocus: 6,
-            enableOverlayTab: false,
+            // Tap anywhere — overlay or the nav item itself — just
+            // advances the tour. The nav item's real onTap never fires
+            // from here; switching tabs happens below in onFinish instead.
+            enableOverlayTab: true,
             enableTargetTab: true,
             contents: [
               TargetContent(
@@ -281,7 +284,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                   title: 'Every expense & payment',
                   description:
                       'See all group expenses and payments in one place.',
-                  hint: 'Tap Activity to continue',
+                  hint: 'Tap anywhere to continue',
                 ),
               ),
             ],
@@ -293,11 +296,10 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         opacityShadow: 0.8,
         focusAnimationDuration: const Duration(milliseconds: 700),
         unFocusAnimationDuration: const Duration(milliseconds: 700),
-        // The dimmed overlay intercepts the tap before it reaches the real
-        // nav item, so forward it here — this is the exact same tab switch
-        // a real tap would do, then it hands off to the Activity tab's tour.
-        onClickTarget: (target) {
-          if (target.identify != 'activity_nav') return;
+        // Reaching the end of this step — from a tap anywhere, not a real
+        // nav press — does the exact same tab switch a real tap would,
+        // then hands off to the Activity tab's own tour.
+        onFinish: () {
           setState(() => _tabIndex = 1);
           WidgetsBinding.instance.addPostFrameCallback((_) {
             _activityKey.currentState?.showCoachMarkTutorial();
@@ -337,7 +339,10 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
             shape: ShapeLightFocus.RRect,
             radius: 16,
             paddingFocus: 6,
-            enableOverlayTab: false,
+            // Tap anywhere — overlay or the nav item itself — just
+            // advances the tour. The nav item's real onTap never fires
+            // from here; switching tabs happens below in onFinish instead.
+            enableOverlayTab: true,
             enableTargetTab: true,
             contents: [
               TargetContent(
@@ -345,7 +350,7 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
                 builder: (context, controller) => const CoachMarkContent(
                   title: 'See where the money goes',
                   description: 'View spending breakdowns with charts.',
-                  hint: 'Tap Analysis to continue',
+                  hint: 'Tap anywhere to continue',
                 ),
               ),
             ],
@@ -357,8 +362,10 @@ class _GroupDetailPageState extends State<GroupDetailPage> {
         opacityShadow: 0.8,
         focusAnimationDuration: const Duration(milliseconds: 700),
         unFocusAnimationDuration: const Duration(milliseconds: 700),
-        onClickTarget: (target) {
-          if (target.identify != 'analysis_nav') return;
+        // Reaching the end of this step — from a tap anywhere, not a real
+        // nav press — does the exact same tab switch a real tap would,
+        // then hands off to the Analysis tab's own tour.
+        onFinish: () {
           setState(() => _tabIndex = 2);
           WidgetsBinding.instance.addPostFrameCallback((_) {
             _analysisKey.currentState?.showCoachMarkTutorial();

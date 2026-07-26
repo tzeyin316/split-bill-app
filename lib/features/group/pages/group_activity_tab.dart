@@ -139,18 +139,18 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           keyTarget: _addButtonKey,
           shape: ShapeLightFocus.RRect,
           radius: 16,
-          // Forced tap (matches the pattern used for activity_nav in
-          // GroupDetailPage) — the real button opens the real sheet so the
-          // next step can walk through its actual options.
-          enableOverlayTab: false,
+          // Tap anywhere — overlay or the button itself — just advances
+          // the tour. The button's real onTap never fires from here;
+          // opening the sheet happens below in onFinish instead.
+          enableOverlayTab: true,
           enableTargetTab: true,
           contents: [
             TargetContent(
-              align: ContentAlign.left,
+              align: ContentAlign.top,
               builder: (context, controller) => const CoachMarkContent(
-                title: '',
+                title: 'Add New Record',
                 description: 'Record a new expense or payment from here.',
-                hint: 'Tap the button to continue',
+                hint: 'Tap anywhere to continue',
               ),
             ),
           ],
@@ -162,11 +162,10 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       opacityShadow: 0.8,
       focusAnimationDuration: const Duration(milliseconds: 700),
       unFocusAnimationDuration: const Duration(milliseconds: 700),
-      onClickTarget: (target) {
-        if (target.identify == 'activity_add') {
-          _showAddSheetForTour();
-        }
-      },
+      // Reaching the end of this step — from a tap anywhere, not a real
+      // button press — opens the actual sheet and continues the tour
+      // inside it.
+      onFinish: () => _showAddSheetForTour(),
       onSkip: () {
         _endTourEarly();
         return true;
@@ -259,9 +258,54 @@ class GroupActivityTabState extends State<GroupActivityTab> {
   void _showManualOptionCoachMark() {
     if (!mounted) return;
 
-    // Held in a variable (not constructed inline) so onClickTarget below
+    // Held in a variable (not constructed inline) so proceed() below
     // can call finish() on it — see the comment there for why.
     late TutorialCoachMark tutorial;
+
+    // Tap anywhere — overlay or the row itself — runs the exact same
+    // hand-off, via whichever of onClickTarget/onClickOverlay below fires.
+    void proceed() {
+      // Pop (closing the add sheet) and push both need to happen after
+      // this frame — popping synchronously here hits the same "setState
+      // during build" crash as _endTourEarly's popUntil, since we're
+      // still inside TutorialCoachMarkWidget's own build/teardown at this
+      // point. Deferring only the push (and popping immediately) was the
+      // bug — the pop needs deferring too.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        // Remove this coach mark's overlay BEFORE popping the sheet that
+        // contains its own target. After a tap the package keeps the
+        // overlay alive for the whole unFocusAnimationDuration (700ms),
+        // rebuilding every frame — and each rebuild of its
+        // _buildContents() re-measures the target's GlobalKey. The
+        // sheet's exit (~250ms) unmounts _manualOptionKey well inside
+        // that window, getTargetCurrent() throws
+        // NotFoundTargetException, and the package's handler for that
+        // during build is skip() — firing onSkip → _endTourEarly() as
+        // if the user tapped Skip Tutorial, tearing the whole tour down
+        // to Group List. finish() detaches the overlay now, so nothing
+        // is left alive to re-measure the dying key. (finish() also
+        // invokes onFinish — deliberately not set on this instance, so
+        // don't add one without revisiting this.)
+        tutorial.finish();
+        Navigator.pop(context); // close the add sheet
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => AddExpensePage(
+              groupId: widget.groupId,
+              baseCurrency: widget.baseCurrency,
+              entryType: 'manual',
+              onSaved: () {},
+              tourMode: true,
+              onTourFinished: _continueTourToPaymentOption,
+              onTourSkip: _endTourEarly,
+            ),
+          ),
+        );
+      });
+    }
+
     tutorial = TutorialCoachMark(
       targets: [
         TargetFocus(
@@ -270,10 +314,9 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           shape: ShapeLightFocus.RRect,
           radius: 12,
           paddingFocus: 2,
-          // Forced tap — same pattern as the Add button (activity_add):
-          // the real row opens the real wizard, so the next step can walk
-          // through its actual sections.
-          enableOverlayTab: false,
+          // Tap anywhere — overlay or the row itself — proceeds the same
+          // way; the row's real onTap never fires from here.
+          enableOverlayTab: true,
           enableTargetTab: true,
           contents: [
             TargetContent(
@@ -281,7 +324,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
               builder: (context, controller) => const CoachMarkContent(
                 title: 'Manual Record',
                 description: "Fill in the expense manually.",
-                hint: 'Tap Manual Record to continue',
+                hint: 'Tap anywhere to continue',
               ),
             ),
           ],
@@ -295,46 +338,10 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       unFocusAnimationDuration: const Duration(milliseconds: 700),
       pulseEnable: false,
       onClickTarget: (target) {
-        if (target.identify != 'sheet_manual') return;
-        // Pop (closing the add sheet) and push both need to happen after
-        // this frame — popping synchronously here hits the same "setState
-        // during build" crash as _endTourEarly's popUntil, since we're
-        // still inside TutorialCoachMarkWidget's own build/teardown at this
-        // point. Deferring only the push (and popping immediately) was the
-        // bug — the pop needs deferring too.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          // Remove this coach mark's overlay BEFORE popping the sheet that
-          // contains its own target. After a target tap the package keeps
-          // the overlay alive for the whole unFocusAnimationDuration
-          // (700ms), rebuilding every frame — and each rebuild of its
-          // _buildContents() re-measures the target's GlobalKey. The
-          // sheet's exit (~250ms) unmounts _manualOptionKey well inside
-          // that window, getTargetCurrent() throws
-          // NotFoundTargetException, and the package's handler for that
-          // during build is skip() — firing onSkip → _endTourEarly() as
-          // if the user tapped Skip Tutorial, tearing the whole tour down
-          // to Group List. finish() detaches the overlay now, so nothing
-          // is left alive to re-measure the dying key. (finish() also
-          // invokes onFinish — deliberately not set on this instance, so
-          // don't add one without revisiting this.)
-          tutorial.finish();
-          Navigator.pop(context); // close the add sheet
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => AddExpensePage(
-                groupId: widget.groupId,
-                baseCurrency: widget.baseCurrency,
-                entryType: 'manual',
-                onSaved: () {},
-                tourMode: true,
-                onTourFinished: _continueTourToPaymentOption,
-                onTourSkip: _endTourEarly,
-              ),
-            ),
-          );
-        });
+        if (target.identify == 'sheet_manual') proceed();
+      },
+      onClickOverlay: (target) {
+        if (target.identify == 'sheet_manual') proceed();
       },
       onSkip: () {
         _endTourEarly();
@@ -390,8 +397,44 @@ class GroupActivityTabState extends State<GroupActivityTab> {
     if (!mounted) return;
 
     // Same variable-held pattern as _showManualOptionCoachMark — see the
-    // finish() comment in its onClickTarget.
+    // finish() comment in proceed() below.
     late TutorialCoachMark tutorial;
+
+    // Tap anywhere — overlay or the row itself — runs the exact same
+    // hand-off, via whichever of onClickTarget/onClickOverlay below fires.
+    void proceed() {
+      // Same two fixes as Manual Record above: pop and push both
+      // deferred past this frame (popping synchronously here, still
+      // inside TutorialCoachMarkWidget's own build, crashes), and
+      // finish() called first so this coach mark's overlay is gone
+      // before the sheet holding _paymentOptionKey unmounts — otherwise
+      // the still-animating overlay re-measures the dead key,
+      // NotFoundTargetException fires the package's skip() → onSkip →
+      // _endTourEarly(), dropping the whole tour back to Group List.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        tutorial.finish();
+        Navigator.pop(context); // close the add sheet
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => AddPaymentPage(
+              groupId: widget.groupId,
+              baseCurrency: widget.baseCurrency,
+              onSaved: () {},
+              tourMode: true,
+              // Payment tour's own last-step finish pops itself, landing
+              // back here on the Activity tab, then hands off to the
+              // next step in this tab's tour — same handoff shape as
+              // _continueTourToPaymentOption above.
+              onTourFinished: _showFirstExpenseCoachMark,
+              onTourSkip: _endTourEarly,
+            ),
+          ),
+        );
+      });
+    }
+
     tutorial = TutorialCoachMark(
       targets: [
         TargetFocus(
@@ -400,10 +443,9 @@ class GroupActivityTabState extends State<GroupActivityTab> {
           shape: ShapeLightFocus.RRect,
           radius: 12,
           paddingFocus: 2,
-          // Forced tap — same pattern as the Add button (activity_add) and
-          // Manual Record above: the real row opens the real payment sheet
-          // so the next step can walk through its actual sections.
-          enableOverlayTab: false,
+          // Tap anywhere — overlay or the row itself — proceeds the same
+          // way; the row's real onTap never fires from here.
+          enableOverlayTab: true,
           enableTargetTab: true,
           contents: [
             TargetContent(
@@ -411,7 +453,7 @@ class GroupActivityTabState extends State<GroupActivityTab> {
               builder: (context, controller) => const CoachMarkContent(
                 title: 'Record Payment',
                 description: "Record a payment transfer between members.",
-                hint: 'Tap Record Payment to continue',
+                hint: 'Tap anywhere to continue',
               ),
             ),
           ],
@@ -425,37 +467,10 @@ class GroupActivityTabState extends State<GroupActivityTab> {
       unFocusAnimationDuration: const Duration(milliseconds: 700),
       pulseEnable: false,
       onClickTarget: (target) {
-        if (target.identify != 'sheet_payment') return;
-        // Same two fixes as Manual Record above: pop and push both
-        // deferred past this frame (popping synchronously here, still
-        // inside TutorialCoachMarkWidget's own build, crashes), and
-        // finish() called first so this coach mark's overlay is gone
-        // before the sheet holding _paymentOptionKey unmounts — otherwise
-        // the still-animating overlay re-measures the dead key,
-        // NotFoundTargetException fires the package's skip() → onSkip →
-        // _endTourEarly(), dropping the whole tour back to Group List.
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          tutorial.finish();
-          Navigator.pop(context); // close the add sheet
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => AddPaymentPage(
-                groupId: widget.groupId,
-                baseCurrency: widget.baseCurrency,
-                onSaved: () {},
-                tourMode: true,
-                // Payment tour's own last-step finish pops itself, landing
-                // back here on the Activity tab, then hands off to the
-                // next step in this tab's tour — same handoff shape as
-                // _continueTourToPaymentOption above.
-                onTourFinished: _showFirstExpenseCoachMark,
-                onTourSkip: _endTourEarly,
-              ),
-            ),
-          );
-        });
+        if (target.identify == 'sheet_payment') proceed();
+      },
+      onClickOverlay: (target) {
+        if (target.identify == 'sheet_payment') proceed();
       },
       onSkip: () {
         _endTourEarly();

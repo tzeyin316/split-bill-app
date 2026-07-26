@@ -116,7 +116,7 @@ class ProfileRepository {
     }
 
     if (remoteRow != null) {
-      await _local.upsertSynced(remoteRow);
+      await _local.pullUpsert(remoteRow);
       return;
     }
 
@@ -161,7 +161,7 @@ class ProfileRepository {
     try {
       final row = await _remote.fetchProfile(userId);
       if (row != null) {
-        await _local.upsertSynced(row);
+        await _local.pullUpsert(row);
       }
     } catch (e) {
       debugPrint('[ProfileRepository] pull failed: $e');
