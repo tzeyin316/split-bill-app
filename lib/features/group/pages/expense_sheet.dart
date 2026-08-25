@@ -1177,6 +1177,16 @@ class _AddExpensePageState extends State<AddExpensePage> {
 
   // ── Insert (add mode) ───────────────────────────────────────────────────────
 
+  /// Formats [d] as a plain `YYYY-MM-DD` calendar date, with no time-of-day
+  /// or timezone component. The `expenses.date` column is a Postgres `date`
+  /// type, not `timestamptz` — sending a bare date string here means there's
+  /// nothing left for any session/connection timezone setting to convert
+  /// against, so this can't roll over to the adjacent day regardless of the
+  /// device's or Supabase's timezone.
+  String _dateOnlyString(DateTime d) => '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
   Future<void> _insert() async {
     setState(() {
       _saving = true;
@@ -1197,7 +1207,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
       final expenseRow = <String, dynamic>{
         'expense_id': expenseId,
         'group_id': widget.groupId,
-        'date': _date.toUtc().toIso8601String(),
+        'date': _dateOnlyString(_date),
         'description': _descCtrl.text.trim(),
         'category': _category,
         'total_amount': totalAmount,
@@ -1261,7 +1271,7 @@ class _AddExpensePageState extends State<AddExpensePage> {
       );
 
       final expenseFields = <String, dynamic>{
-        'date': _date.toUtc().toIso8601String(),
+        'date': _dateOnlyString(_date),
         'description': _descCtrl.text.trim(),
         'category': _category,
         'total_amount': totalAmount,

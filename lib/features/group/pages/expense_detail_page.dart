@@ -62,6 +62,22 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
     _loadDetail();
   }
 
+  /// Parses a calendar-date column value (`expenses.date`, a Postgres `date`)
+  /// by reading the leading `YYYY-MM-DD` digits directly and building a local
+  /// [DateTime] from them — no [DateTime.parse]/[DateTime.tryParse], and so
+  /// no chance of a `Z`-suffixed or offset value being reinterpreted through
+  /// UTC/local conversion. This is deliberately defensive: today the column
+  /// only ever contains a bare date, but this keeps that assumption from
+  /// silently mattering again if the column or a client ever changes.
+  DateTime? _parseLocalDate(String? raw) {
+    if (raw == null || raw.length < 10) return null;
+    final y = int.tryParse(raw.substring(0, 4));
+    final m = int.tryParse(raw.substring(5, 7));
+    final d = int.tryParse(raw.substring(8, 10));
+    if (y == null || m == null || d == null) return null;
+    return DateTime(y, m, d);
+  }
+
   Future<void> _loadDetail() async {
     try {
       final detail =
@@ -86,7 +102,7 @@ class _ExpenseDetailPageState extends State<ExpenseDetailPage> {
             final paidById = e['paid_by'] as String? ?? _item.paidById;
             _item = ExpenseDetailArgs(
               id: _item.id,
-              date: DateTime.tryParse(e['date'] as String? ?? '') ?? _item.date,
+              date: _parseLocalDate(e['date'] as String?) ?? _item.date,
               description: e['description'] as String? ?? _item.description,
               category: e['category'] as String? ?? _item.category,
               amount: ((e['converted_amount'] ?? e['total_amount']) as num)
