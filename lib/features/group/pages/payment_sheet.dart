@@ -217,6 +217,15 @@ class _AddPaymentPageState extends State<AddPaymentPage> {
     return ok;
   }
 
+  /// Formats [d] as a plain `YYYY-MM-DD` calendar date, with no time-of-day
+  /// or timezone component. `payments.payment_date` is a Postgres `date`
+  /// column, not `timestamptz` — sending a bare date string means there's no
+  /// time/timezone left for any session or connection setting to convert
+  /// against, so this can't roll over to the adjacent day.
+  String _dateOnlyString(DateTime d) => '${d.year.toString().padLeft(4, '0')}-'
+      '${d.month.toString().padLeft(2, '0')}-'
+      '${d.day.toString().padLeft(2, '0')}';
+
   Future<void> _save() async {
     setState(() => _saveError = null);
     final valid = _validate();
@@ -241,7 +250,7 @@ class _AddPaymentPageState extends State<AddPaymentPage> {
         'converted_amount': converted,
         'currency': _selectedCurrency,
         'exchange_rate': rate,
-        'payment_date': _date!.toUtc().toIso8601String(),
+        'payment_date': _dateOnlyString(_date!),
       };
 
       final seed = widget.editSeed;

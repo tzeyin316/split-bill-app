@@ -831,11 +831,15 @@ class GroupActivityTabState extends State<GroupActivityTab> {
     debugPrint(
         '[group_activity_tab] picked receipt image: ${receiptFile.path}');
 
-    final ReceiptScanModel? scanModel = await _pickScanModel();
-    if (scanModel == null || !mounted) {
-      debugPrint('[group_activity_tab] model selection cancelled by user');
-      return; // user backed out of the card — stay put, same as a picker cancel
-    }
+    // Model picker is hidden for now — go straight to Gemini instead of
+    // asking. The picker sheet (_pickScanModel / _ModelPickerSheet) is left
+    // in place below, unused, so it's a one-line swap to bring it back:
+    //   final ReceiptScanModel? scanModel = await _pickScanModel();
+    //   if (scanModel == null || !mounted) {
+    //     debugPrint('[group_activity_tab] model selection cancelled by user');
+    //     return;
+    //   }
+    const ReceiptScanModel scanModel = ReceiptScanModel.gemini;
 
     ReceiptScanResult? scanResult;
     _setAddingExpense(true);

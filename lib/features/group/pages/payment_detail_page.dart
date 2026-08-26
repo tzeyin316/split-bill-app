@@ -13,6 +13,20 @@ import '../widgets/payment_form_widgets.dart' show PaymentEditSeed;
 // reloads in place so the user never leaves this page.
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// Parses a calendar-date column value (`payments.payment_date`, a Postgres
+/// `date`) by reading the leading `YYYY-MM-DD` digits directly and building a
+/// local [DateTime] from them — no [DateTime.parse] + `.toLocal()`, and so no
+/// chance of a `Z`-suffixed or offset value being reinterpreted through
+/// UTC/local conversion. Deliberately defensive: today the column only ever
+/// contains a bare date, but this keeps that assumption from silently
+/// mattering again if the column or a client ever changes.
+DateTime _parseLocalDate(String raw) {
+  final y = int.parse(raw.substring(0, 4));
+  final m = int.parse(raw.substring(5, 7));
+  final d = int.parse(raw.substring(8, 10));
+  return DateTime(y, m, d);
+}
+
 class PaymentDetailPage extends StatefulWidget {
   final PaymentDetailArgs item;
   final String groupId;
@@ -662,7 +676,7 @@ class PaymentDetailArgs {
       rawCurrency: row['currency'] as String,
       convertedAmount: (row['converted_amount'] as num).toDouble(),
       exchangeRate: (row['exchange_rate'] as num).toDouble(),
-      date: DateTime.parse(row['payment_date'] as String).toLocal(),
+      date: _parseLocalDate(row['payment_date'] as String),
     );
   }
 }

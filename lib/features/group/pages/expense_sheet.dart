@@ -1085,8 +1085,12 @@ class _AddExpensePageState extends State<AddExpensePage> {
         } else {
           item.qtyError = null;
         }
-        final priceVal = double.tryParse(item.priceCtrl.text) ?? 0;
-        if (item.priceCtrl.text.trim().isEmpty || priceVal <= 0) {
+        // 0.00 is a valid price (e.g. a free item/promo line) — only reject
+        // an empty field, something that doesn't parse as a number, or a
+        // negative value.
+        final priceText = item.priceCtrl.text.trim();
+        final priceVal = double.tryParse(priceText);
+        if (priceText.isEmpty || priceVal == null || priceVal < 0) {
           item.priceError = 'Invalid price';
           valid = false;
         } else {
